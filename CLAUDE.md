@@ -29,7 +29,18 @@ Nextcloud PhoneTrack server app. Read-only: logging stays with separate logger a
   attribution, which must stay visible.
 - HTTP: Ktor client + kotlinx.serialization.
 - Local cache of points (SQLite, e.g. SQLDelight or Room KMP): first sync loads
-  everything, then only new points.
+  everything, then only new points. Planned storage format: **one compressed
+  block per device and day**, not one row per point. Inside a block: points
+  delta-encoded against the previous point, zigzag varints, then deflate.
+  - lat/lon as integers in 1e-6 degrees (about 0.1 m).
+  - Speed in 0.1 m/s; accuracy, altitude and battery rounded to integers.
+
+  Measured on 277k real points (2026): 65 MB JSON, 9.2 MB gzip JSON, 1.6 MB in
+  this format with all fields, 0.9 MB with time and position only. About 10 MB
+  for six years, and loading a day means reading one small block.
+- Repository: GitHub `nagelp/phonetrack-viewer` (private for now), **SHA-256
+  object format** on purpose. Check that tools such as F-Droid's build server
+  support it before relying on them.
 - Development: VS Code + Gradle command line on the owner's PC "vision". Install
   on the phone with `adb` (Wi-Fi debugging). Android Studio is optional.
 
