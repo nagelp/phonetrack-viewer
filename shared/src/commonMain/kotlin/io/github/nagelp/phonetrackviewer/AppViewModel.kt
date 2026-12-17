@@ -9,29 +9,29 @@ import io.github.nagelp.phonetrackviewer.api.LoginFlow
 import io.github.nagelp.phonetrackviewer.api.PhoneTrackClient
 import io.github.nagelp.phonetrackviewer.api.TrackDevice
 import io.github.nagelp.phonetrackviewer.api.TrackPoint
-import io.github.nagelp.phonetrackviewer.api.TrackSession
 import io.github.nagelp.phonetrackviewer.api.createHttpClient
 import io.github.nagelp.phonetrackviewer.api.describeError
 import io.github.nagelp.phonetrackviewer.api.normalizeServerUrl
 import io.github.nagelp.phonetrackviewer.api.revokeAppPassword
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
+import kotlinx.datetime.daysUntil
 import kotlinx.datetime.plus
-import kotlinx.datetime.toLocalDateTime
 import kotlinx.datetime.todayIn
 import kotlin.time.Clock
-import kotlin.time.Instant
 
 /** Which screen is shown. */
 sealed interface Screen {
     data object Login : Screen
-    data object Devices : Screen
-    data class Day(val device: TrackDevice) : Screen
+    data object Map : Screen
 }
 
 sealed interface LoginState {
@@ -50,12 +50,19 @@ sealed interface Loadable<out T> {
     data class Failed(val message: String) : Loadable<Nothing>
 }
 
-/** The shown days, from [first] to [last] inclusive: the same date for a single day. */
+/** One device's points in the shown days. */
+data class DeviceTrack(val device: TrackDevice, val points: List<TrackPoint>)
+
+/**
+ * The shown days, from [first] to [last] inclusive (the same date for a single day), with
+ * the tracks of all devices that have points in them, hidden devices included: checking
+ * a device then shows it at once, without loading.
+ */
 data class DaysState(
     val first: LocalDate,
     val last: LocalDate = first,
     val loading: Boolean = false,
-    val points: List<TrackPoint> = emptyList(),
+    val tracks: List<DeviceTrack> = emptyList(),
     val error: String? = null,
 )
 
@@ -77,7 +84,7 @@ class AppViewModel(
     private val http = createHttpClient()
     private var phoneTrack: PhoneTrackClient? = accountStore.load()?.let { PhoneTrackClient(http, it) }
 
-    var screen: Screen by mutableStateOf(if (phoneTrack == null) Screen.Login else Screen.Devices)
+    var screen: Screen by mutableStateOf(if (phoneTrack == null) Screen.Login else Screen.Map)
         private set
 
     // ---- Login ----
@@ -105,8 +112,8 @@ class AppViewModel(
                 accountStore.save(account)
                 phoneTrack = PhoneTrackClient(http, account)
                 login = LoginState.Idle
-                screen = Screen.Devices
-                loadSessions()
+                screen = Screen.Map
+                loadDevices()
             } catch (e: CancellationException) {
                 throw e // cancelled on purpose: not an error (see "Coroutine cancellation")
             } catch (e: Exception) {
@@ -132,7 +139,9 @@ class AppViewModel(
         val client = phoneTrack ?: return
         phoneTrack = null
         accountStore.clear()
-        sessions = Loadable.Loading
+        daysJob?.cancel()
+        devices = Loadable.Loading
+        days = DaysState(days.first, days.last)
         screen = Screen.Login
         // Best effort: also invalidate the app password on the server.
         viewModelScope.launch {
@@ -144,30 +153,44 @@ class AppViewModel(
         }
     }
 
-    // ---- Sessions and devices ----
+    // ---- Devices ----
 
-    var sessions: Loadable<List<TrackSession>> by mutableStateOf(Loadable.Loading)
+    /** All devices of all sessions, the one that sent a position most recently first. */
+    var devices: Loadable<List<TrackDevice>> by mutableStateOf(Loadable.Loading)
         private set
 
-    fun loadSessions() {
+    /** Keys of the devices the user unchecked. New devices are shown. */
+    var hiddenDevices: Set<String> by mutableStateOf(settings.hiddenDevices)
+        private set
+
+    /** Loads the devices, then the shown days. Also used to refresh everything. */
+    fun loadDevices() {
         val client = phoneTrack ?: return
         viewModelScope.launch {
-            sessions = Loadable.Loading
-            sessions = try {
-                Loadable.Loaded(client.sessions())
+            devices = Loadable.Loading
+            devices = try {
+                Loadable.Loaded(
+                    client.sessions()
+                        .flatMap { it.devices }
+                        .sortedByDescending { it.lastSeen ?: Long.MIN_VALUE },
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Loadable.Failed(describeError(e))
             }
+            showDays(days.first, days.last)
         }
+    }
+
+    fun setDeviceVisible(device: TrackDevice, visible: Boolean) {
+        hiddenDevices = if (visible) hiddenDevices - device.key else hiddenDevices + device.key
+        settings.hiddenDevices = hiddenDevices
     }
 
     /** The device that sent a position most recently: most likely the user's current phone. */
     val newestDevice: TrackDevice?
-        get() = (sessions as? Loadable.Loaded)?.value
-            ?.flatMap { it.devices }
-            ?.maxByOrNull { it.lastSeen ?: Long.MIN_VALUE }
+        get() = (devices as? Loadable.Loaded)?.value?.firstOrNull { it.lastSeen != null }
 
     // ---- Map ----
 
@@ -180,36 +203,47 @@ class AppViewModel(
         settings.darkMap = dark
     }
 
-    // ---- Days of one device ----
+    // ---- Shown days ----
 
-    var days: DaysState by mutableStateOf(DaysState(first = today()))
+    var days: DaysState by mutableStateOf(initialDays())
         private set
     private var daysJob: Job? = null
 
-    /** Opens today, or the device's last day with points if it has none since. */
-    fun openDevice(device: TrackDevice) {
-        screen = Screen.Day(device)
-        val lastDay = device.lastSeen?.let {
-            Instant.fromEpochSeconds(it).toLocalDateTime(TimeZone.currentSystemDefault()).date
-        }
+    /**
+     * The days shown last time. If they ended "today" back then, they are moved to end
+     * today now: yesterday's "today" becomes today, "the last 7 days" stay the last 7 days.
+     */
+    private fun initialDays(): DaysState {
         val today = today()
-        val day = if (lastDay != null && lastDay < today) lastDay else today
-        showDays(day, day)
+        val saved = settings.lastDays ?: return DaysState(today, loading = true)
+        if (!saved.endedToday) return DaysState(saved.first, saved.last, loading = true)
+        val shift = saved.last.daysUntil(today)
+        return DaysState(saved.first.plus(shift, DateTimeUnit.DAY), today, loading = true)
     }
 
-    /** Shows the days from [first] to [last], both included. */
+    /** Shows the days from [first] to [last], both included, for all devices. */
     fun showDays(first: LocalDate, last: LocalDate) {
-        val device = (screen as? Screen.Day)?.device ?: return
         val client = phoneTrack ?: return
         daysJob?.cancel() // a newer request wins; don't let an old answer overwrite it
         days = DaysState(first, last, loading = true)
+        settings.lastDays = SavedDays(first, last, endedToday = last == today())
+        // Without the device list, loadDevices calls this again once it has it.
+        val allDevices = (devices as? Loadable.Loaded)?.value ?: return
         daysJob = viewModelScope.launch {
             // Days go from midnight to midnight in the phone's current time zone.
             val zone = TimeZone.currentSystemDefault()
             val from = first.atStartOfDayIn(zone).epochSeconds
             val until = last.plus(1, DateTimeUnit.DAY).atStartOfDayIn(zone).epochSeconds
             days = try {
-                DaysState(first, last, points = client.points(device, from, until))
+                // Devices whose last position is older than the first day have nothing to
+                // show: skip them. Load the others at the same time.
+                val tracks = coroutineScope {
+                    allDevices
+                        .filter { (it.lastSeen ?: Long.MIN_VALUE) >= from }
+                        .map { device -> async { DeviceTrack(device, client.points(device, from, until)) } }
+                        .awaitAll()
+                }
+                DaysState(first, last, tracks = tracks.filter { it.points.isNotEmpty() })
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -218,19 +252,12 @@ class AppViewModel(
         }
     }
 
-    fun back() {
-        if (screen is Screen.Day) {
-            daysJob?.cancel()
-            screen = Screen.Devices
-        }
-    }
-
     override fun onCleared() {
         http.close()
     }
 
     init {
-        loadSessions()
+        loadDevices()
     }
 }
 

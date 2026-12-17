@@ -31,10 +31,6 @@ actual fun platformColorScheme(darkTheme: Boolean): ColorScheme? {
 }
 
 @Composable
-actual fun BackHandler(enabled: Boolean, onBack: () -> Unit) =
-    androidx.activity.compose.BackHandler(enabled, onBack)
-
-@Composable
 actual fun rememberLocalNetworkPermissionRequest(onResult: (granted: Boolean) -> Unit): () -> Unit {
     // Permission dialogs are run by the system; the "launcher" delivers the answer back
     // to us, even if the Activity was recreated in between.

@@ -6,7 +6,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.unit.dp
 
-// Two icons from Google's Material Icons (Apache License 2.0), copied instead of adding the
+// Icons from Google's Material Icons (Apache License 2.0), copied instead of adding the
 // "extended" icon library with its thousands of icons. Path data as in an SVG file.
 
 /** A moon: "switch to dark". */
@@ -33,6 +33,13 @@ val LightModeIcon: ImageVector = materialIcon(
         "c-0.39,0.39 -0.39,1.03 0,1.41s1.03,0.39 1.41,0L19.42,5.99z" +
         "M7.05,18.36c0.39,-0.39 0.39,-1.03 0,-1.41c-0.39,-0.39 -1.03,-0.39 -1.41,0l-1.06,1.06" +
         "c-0.39,0.39 -0.39,1.03 0,1.41s1.03,0.39 1.41,0L7.05,18.36z",
+)
+
+/** A phone: the devices. */
+val SmartphoneIcon: ImageVector = materialIcon(
+    "Smartphone",
+    "M17,1.01L7,1c-1.1,0 -2,0.9 -2,2v18c0,1.1 0.9,2 2,2h10c1.1,0 2,-0.9 2,-2V3c0,-1.1 -0.9,-1.99 -2,-1.99z" +
+        "M17,19H7V5h10v14z",
 )
 
 /** A 24×24 dp icon; Icon() tints it with the current content colour. */

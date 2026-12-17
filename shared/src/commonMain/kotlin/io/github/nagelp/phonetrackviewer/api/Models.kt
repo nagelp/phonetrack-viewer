@@ -28,7 +28,10 @@ data class TrackDevice(
     val color: String?,
     /** Unix time (seconds) of the newest point, or null if the device has none. */
     val lastSeen: Long? = null,
-)
+) {
+    /** Identifies the device across sessions, e.g. for saving which devices are hidden. */
+    val key: String get() = "$sessionId/$id"
+}
 
 /** One logged position. Only the fields the app uses so far. */
 data class TrackPoint(

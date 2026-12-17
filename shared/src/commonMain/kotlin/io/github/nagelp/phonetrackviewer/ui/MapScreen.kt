@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
@@ -33,6 +32,7 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,8 +50,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.nagelp.phonetrackviewer.DaysState
+import io.github.nagelp.phonetrackviewer.DeviceTrack
+import io.github.nagelp.phonetrackviewer.Loadable
 import io.github.nagelp.phonetrackviewer.api.TrackDevice
-import io.github.nagelp.phonetrackviewer.api.TrackPoint
 import io.github.nagelp.phonetrackviewer.today
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
@@ -60,6 +61,7 @@ import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.daysUntil
 import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
+import org.maplibre.compose.MaplibreComposable
 import org.maplibre.compose.camera.CameraFit
 import org.maplibre.compose.camera.CameraPosition
 import org.maplibre.compose.camera.CameraUpdate
@@ -96,19 +98,26 @@ private const val MAP_STYLE_DARK = "https://tiles.openfreemap.org/styles/fiord"
 // per day, loading them takes a while.
 private const val LARGE_RANGE_MONTHS = 3
 
-/** One device's track for one day or a range of days, with day navigation at the bottom. */
+/**
+ * The main screen: the tracks of all checked devices for one day or a range of days, each
+ * in its device's colour, with day navigation at the bottom.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DayScreen(
-    device: TrackDevice,
-    /** Not the user's current phone: then old dates get a subtle hint, see below. */
-    isOlderDevice: Boolean,
+fun MapScreen(
+    devices: Loadable<List<TrackDevice>>,
+    hiddenDevices: Set<String>,
+    /** The user's current phone, most likely. */
+    newestDevice: TrackDevice?,
+    onDeviceVisibleChange: (TrackDevice, Boolean) -> Unit,
     state: DaysState,
     darkMap: Boolean,
     onDarkMapChange: (Boolean) -> Unit,
     onDaysChange: (first: LocalDate, last: LocalDate) -> Unit,
-    onBack: () -> Unit,
+    onRefresh: () -> Unit,
+    onLogOut: () -> Unit,
 ) {
+    var showingDevices by remember { mutableStateOf(false) }
     var pickingDays by remember { mutableStateOf(false) }
     // A large range waiting for the user's OK: (first, last).
     var largeRange by remember { mutableStateOf<Pair<LocalDate, LocalDate>?>(null) }
@@ -123,15 +132,13 @@ fun DayScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(device.name) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-                },
+                title = { Text("PhoneTrack Viewer") },
                 actions = {
                     // The icon shows what a tap switches to.
                     IconButton(onClick = { onDarkMapChange(!darkMap) }) {
                         if (darkMap) Icon(LightModeIcon, "Light map") else Icon(DarkModeIcon, "Dark map")
                     }
+                    IconButton(onClick = { showingDevices = true }) { Icon(SmartphoneIcon, "Devices") }
                 },
             )
         },
@@ -141,12 +148,12 @@ fun DayScreen(
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Earlier")
                 }
                 TextButton(onClick = { pickingDays = true }, modifier = Modifier.weight(1f)) {
-                    // For an older device, mark month and year of days in an earlier month.
-                    // That hints that the user may have picked an old phone by mistake.
+                    // If the current phone is unchecked, mark month and year of days in an
+                    // earlier month: a hint that the map may show only old phones.
                     val label = formatDays(state.first, state.last)
                     val now = today()
                     val earlierMonth = state.last.year != now.year || state.last.month != now.month
-                    val mark = isOlderDevice && earlierMonth
+                    val mark = newestDevice != null && newestDevice.key in hiddenDevices && earlierMonth
                     Text(
                         if (mark) highlightMonthAndYear(label) else AnnotatedString(label.text),
                         textAlign = TextAlign.Center,
@@ -159,14 +166,17 @@ fun DayScreen(
         },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
-            TrackMap(state.points, deviceColor(device), darkMap, Modifier.fillMaxSize())
-            if (state.loading) {
+            TrackMap(state.tracks, hiddenDevices, darkMap, Modifier.fillMaxSize())
+            val loading = state.loading && devices !is Loadable.Failed
+            if (loading) {
                 LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter))
             }
             val message = when {
+                devices is Loadable.Failed -> devices.message
                 state.error != null -> state.error
-                !state.loading && state.points.isEmpty() ->
-                    if (length == 1) "No points on this day." else "No points on these days."
+                loading -> null
+                state.tracks.isEmpty() -> if (length == 1) "No points on this day." else "No points on these days."
+                state.tracks.all { it.device.key in hiddenDevices } -> "Only unchecked devices have points here."
                 else -> null
             }
             if (message != null) {
@@ -175,6 +185,17 @@ fun DayScreen(
                 }
             }
         }
+    }
+
+    if (showingDevices) {
+        DevicesSheet(
+            devices = devices,
+            hiddenDevices = hiddenDevices,
+            onVisibleChange = onDeviceVisibleChange,
+            onRefresh = onRefresh,
+            onLogOut = { showingDevices = false; onLogOut() },
+            onDismiss = { showingDevices = false },
+        )
     }
 
     if (pickingDays) {
@@ -227,45 +248,45 @@ private fun highlightMonthAndYear(label: DateLabel) = buildAnnotatedString {
     }
 }
 
+/** One device's track, ready for the map. */
+private class MapTrack(val key: String, val color: Color, val positions: List<Position>) {
+    // GeoJSON geometry for MapLibre. A line needs at least two points.
+    val line = if (positions.size >= 2) GeoJsonData.Features(LineString(positions)) else null
+    val dots = if (positions.isNotEmpty()) GeoJsonData.Features(MultiPoint(positions)) else null
+}
+
 @Composable
-private fun TrackMap(points: List<TrackPoint>, color: Color, dark: Boolean, modifier: Modifier) {
-    // GeoJSON geometry for the map, rebuilt only when the points change.
-    val positions = remember(points) { points.map { Position(longitude = it.lon, latitude = it.lat) } }
-    val lineData = remember(positions) {
-        if (positions.size >= 2) GeoJsonData.Features(LineString(positions)) else null
+private fun TrackMap(tracks: List<DeviceTrack>, hiddenDevices: Set<String>, dark: Boolean, modifier: Modifier) {
+    // Converted only when new points arrive, not when a device is (un)checked.
+    val fallbackColor = MaterialTheme.colorScheme.primary
+    val mapTracks = remember(tracks, fallbackColor) {
+        tracks.map { track ->
+            MapTrack(
+                key = track.device.key,
+                color = parseHexColor(track.device.color) ?: fallbackColor,
+                positions = track.points.map { Position(longitude = it.lon, latitude = it.lat) },
+            )
+        }
     }
-    val pointData = remember(positions) {
-        if (positions.isNotEmpty()) GeoJsonData.Features(MultiPoint(positions)) else null
-    }
+    val visible = mapTracks.filter { it.key !in hiddenDevices }
 
     val mapState = rememberMapState(
         baseStyle = BaseStyle.Uri(if (dark) MAP_STYLE_DARK else MAP_STYLE_LIGHT),
         initialCameraPosition = CameraPosition(center = Position(10.0, 50.0), zoom = 3.0),
     ) {
-        // Our own layers, drawn on top of the base map.
-        if (lineData != null) {
-            LineLayer(id = "track-line", source = rememberGeoJsonSource(lineData)) {
-                this.color = const(color)
-                width = const(4.dp)
-                cap = const(LineCap.Round)
-                join = const(LineJoin.Round)
-            }
-        }
-        if (pointData != null) {
-            CircleLayer(id = "track-points", source = rememberGeoJsonSource(pointData)) {
-                minZoom = 14f // single points only when zoomed in
-                this.color = const(color)
-                radius = const(3.dp)
-                strokeColor = const(Color.White)
-                strokeWidth = const(1.dp)
-            }
+        // Our own layers, drawn on top of the base map. The list starts with the newest
+        // device; drawing it last puts it on top. key() keeps each device's layers apart.
+        for (track in visible.asReversed()) {
+            key(track.key) { TrackLayers(track) }
         }
     }
 
-    // Move the camera to show the whole day whenever new points arrive. The first time
-    // it jumps; after that it flies, so the user sees where the new day is.
+    // Move the camera to show all visible tracks whenever new points arrive (not when a
+    // device is checked or unchecked). The first time it jumps; after that it flies, so
+    // the user sees where the new days are.
     var firstFit by remember { mutableStateOf(true) }
-    LaunchedEffect(positions) {
+    LaunchedEffect(mapTracks) {
+        val positions = visible.flatMap { it.positions }
         if (positions.isEmpty()) return@LaunchedEffect
         val bounds = boundsOf(positions)
         val tiny = bounds.east - bounds.west < 0.0005 && bounds.north - bounds.south < 0.0005
@@ -279,6 +300,29 @@ private fun TrackMap(points: List<TrackPoint>, color: Color, dark: Boolean, modi
     }
 
     MaplibreMap(modifier = modifier, state = mapState, overlay = { MapControls(mapState, dark) })
+}
+
+/** The line and, when zoomed in, the single points of one device's track. */
+@Composable
+@MaplibreComposable
+private fun TrackLayers(track: MapTrack) {
+    if (track.line != null) {
+        LineLayer(id = "line-${track.key}", source = rememberGeoJsonSource(track.line)) {
+            color = const(track.color)
+            width = const(4.dp)
+            cap = const(LineCap.Round)
+            join = const(LineJoin.Round)
+        }
+    }
+    if (track.dots != null) {
+        CircleLayer(id = "points-${track.key}", source = rememberGeoJsonSource(track.dots)) {
+            minZoom = 14f // single points only when zoomed in
+            color = const(track.color)
+            radius = const(3.dp)
+            strokeColor = const(Color.White)
+            strokeWidth = const(1.dp)
+        }
+    }
 }
 
 /**
@@ -343,9 +387,11 @@ private fun DaysPickerDialog(
     // Opens in the mode of what is shown now.
     var rangeMode by rememberSaveable { mutableStateOf(first != last) }
     // Material's date pickers count in milliseconds at midnight UTC.
-    val todayMillis = today().utcMillis()
+    val today = today()
+    val todayMillis = today.utcMillis()
     val notInFuture = object : SelectableDates {
         override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis <= todayMillis
+        override fun isSelectableYear(year: Int) = year <= today.year
     }
     val dayState = rememberDatePickerState(
         initialSelectedDateMillis = first.utcMillis(),

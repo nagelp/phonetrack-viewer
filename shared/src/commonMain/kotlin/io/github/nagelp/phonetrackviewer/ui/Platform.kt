@@ -10,10 +10,6 @@ import kotlinx.datetime.LocalDate
 @Composable
 expect fun platformColorScheme(darkTheme: Boolean): ColorScheme?
 
-/** Calls [onBack] when the user presses or swipes "back" while [enabled]. */
-@Composable
-expect fun BackHandler(enabled: Boolean = true, onBack: () -> Unit)
-
 /**
  * Returns a function that shows Android's "local network access" permission dialog and
  * then calls [onResult] with whether the user allowed it.
