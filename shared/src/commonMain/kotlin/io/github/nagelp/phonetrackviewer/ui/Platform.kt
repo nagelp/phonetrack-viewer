@@ -1,0 +1,31 @@
+package io.github.nagelp.phonetrackviewer.ui
+
+import androidx.compose.material3.ColorScheme
+import androidx.compose.runtime.Composable
+import kotlinx.datetime.LocalDate
+
+// Small things each platform does its own way. The `actual` versions are in androidMain.
+
+/** Material You colours from the wallpaper, or null where the platform has none. */
+@Composable
+expect fun platformColorScheme(darkTheme: Boolean): ColorScheme?
+
+/** Calls [onBack] when the user presses or swipes "back" while [enabled]. */
+@Composable
+expect fun BackHandler(enabled: Boolean = true, onBack: () -> Unit)
+
+/**
+ * Returns a function that shows Android's "local network access" permission dialog and
+ * then calls [onResult] with whether the user allowed it.
+ */
+@Composable
+expect fun rememberLocalNetworkPermissionRequest(onResult: (granted: Boolean) -> Unit): () -> Unit
+
+/** Date and time of a Unix timestamp (seconds) in the user's language and time zone. */
+expect fun formatDateTime(epochSeconds: Long): String
+
+/** A formatted date, and where in [text] the month and the year are (if found). */
+class DateLabel(val text: String, val month: IntRange?, val year: IntRange?)
+
+/** A long date in the user's language, e.g. "Wednesday, 17 December 2026". */
+expect fun formatDate(date: LocalDate): DateLabel

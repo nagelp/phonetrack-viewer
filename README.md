@@ -25,6 +25,17 @@ GPSLogger, OwnTracks or Colota.
 - A Nextcloud server with the PhoneTrack app (tested with PhoneTrack 1.8.1).
 - Android 8.0 or newer.
 
+## Building
+
+Needs JDK 21 and the Android SDK (command-line tools are enough). Point Gradle at the
+SDK with `ANDROID_HOME` or a `local.properties` file containing `sdk.dir=/path/to/sdk`.
+
+```sh
+./gradlew :androidApp:assembleDebug          # APK in androidApp/build/outputs/apk/debug/
+./gradlew :androidApp:installDebug           # build and install on the connected phone
+./gradlew :shared:testAndroidHostTest        # unit tests
+```
+
 ## License
 
 MIT. See [LICENSE](LICENSE).

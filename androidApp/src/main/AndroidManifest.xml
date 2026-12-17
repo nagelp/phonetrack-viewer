@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Talking to the Nextcloud server and loading map tiles.
+         No location permission: the app shows server data, it doesn't log anything. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- Android 17+: needed to reach a server in the home network (e.g. 192.168.x.x).
+         The app only asks for it when the server address is such a local address. -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+
+    <!-- allowBackup/dataExtractionRules: keep the app password out of cloud backups
+         and phone-to-phone transfers. -->
+    <application
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.PhoneTrackViewer">
+
+        <!-- adjustResize: the layout shrinks when the keyboard opens. -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

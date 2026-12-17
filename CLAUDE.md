@@ -44,6 +44,25 @@ Nextcloud PhoneTrack server app. Read-only: logging stays with separate logger a
 - Development: VS Code + Gradle command line on the owner's PC "vision". Install
   on the phone with `adb` (Wi-Fi debugging). Android Studio is optional.
 
+## Project layout (since 2026-12-17)
+
+- `shared/`: Kotlin Multiplatform module, Android target only. `commonMain` holds the
+  server client (`api/`), `AppViewModel` (all app state, one ViewModel) and the Compose UI
+  (`ui/`). `androidMain` holds the `actual`s: SharedPreferences account store, OkHttp
+  engine, dynamic colour, back handler, date formatting.
+- `androidApp/`: `MainActivity`, manifest, resources. AGP 9 built-in Kotlin.
+- Versions in `gradle/libs.versions.toml`. compileSdk 37.2 (Compose 1.13 needs ≥ 37.1),
+  minSdk 26, JDK 21. maplibre-compose 0.22 uses the new `rememberMapState(baseStyle) {
+  layers }` API; check its sources before relying on older examples.
+- Android 17 (API 37) blocks connections to LAN addresses unless the user grants
+  `ACCESS_LOCAL_NETWORK` (runtime permission; without it connections just time out). The
+  owner's server resolves to a LAN address at home, so the login screen asks for it when
+  the server is local (`AndroidLocalNetwork`).
+- The map overlay (scale bar, attribution, logo) is our own `MapControls` in `DayScreen.kt`,
+  built from maplibre-compose's public parts. The OSM attribution must stay visible.
+- Toolchain on "vision": JDK 21 from portage (`dev-java/openjdk-bin:21`), Android SDK in
+  `~/Android/Sdk`. Use the SDK's `platform-tools/adb`, not the older `/usr/bin/adb`.
+
 ## Nextcloud / PhoneTrack API (verified 2026-12-17 against Nextcloud 35, PhoneTrack 1.8.1)
 
 - Always use `<server>/index.php/apps/phonetrack/...`. Some servers have short URLs
