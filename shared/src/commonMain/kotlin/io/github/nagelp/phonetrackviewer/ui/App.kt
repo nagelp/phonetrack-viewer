@@ -36,10 +36,10 @@ fun App(accountStore: AccountStore, localNetwork: LocalNetwork, settings: Settin
                 DayScreen(
                     device = screen.device,
                     isOlderDevice = screen.device != vm.newestDevice,
-                    state = vm.day,
+                    state = vm.days,
                     darkMap = vm.darkMap ?: isSystemInDarkTheme(),
                     onDarkMapChange = vm::setDarkMap,
-                    onDateChange = vm::showDate,
+                    onDaysChange = vm::showDays,
                     onBack = vm::back,
                 )
             }

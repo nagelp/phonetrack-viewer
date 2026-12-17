@@ -24,8 +24,11 @@ expect fun rememberLocalNetworkPermissionRequest(onResult: (granted: Boolean) ->
 /** Date and time of a Unix timestamp (seconds) in the user's language and time zone. */
 expect fun formatDateTime(epochSeconds: Long): String
 
-/** A formatted date, and where in [text] the month and the year are (if found). */
-class DateLabel(val text: String, val month: IntRange?, val year: IntRange?)
+/** A formatted date or date range, and where in [text] month and year names are. */
+class DateLabel(val text: String, val monthAndYear: List<IntRange>)
 
-/** A long date in the user's language, e.g. "Wednesday, 17 December 2026". */
-expect fun formatDate(date: LocalDate): DateLabel
+/**
+ * The days [first] to [last] in the user's language: one day in full ("Wednesday,
+ * 17 December 2026"), a range compactly ("Mon, 3 – Sat, 8 Jun 2024").
+ */
+expect fun formatDays(first: LocalDate, last: LocalDate): DateLabel

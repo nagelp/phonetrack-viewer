@@ -2,7 +2,8 @@ package io.github.nagelp.phonetrackviewer.ui
 
 import android.Manifest
 import android.icu.text.DateFormat as IcuDateFormat
-import android.icu.util.TimeZone as IcuTimeZone
+import android.icu.text.DateIntervalFormat
+import android.icu.util.DateInterval
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -12,8 +13,9 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.atStartOfDayIn
+import kotlinx.datetime.toJavaLocalDate
+import java.text.AttributedCharacterIterator
+import java.text.FieldPosition
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -45,23 +47,37 @@ private val dateTime = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM,
 actual fun formatDateTime(epochSeconds: Long): String =
     Instant.ofEpochSecond(epochSeconds).atZone(ZoneId.systemDefault()).format(dateTime)
 
-actual fun formatDate(date: LocalDate): DateLabel {
-    val format = IcuDateFormat.getDateInstance(IcuDateFormat.FULL)
-    format.timeZone = IcuTimeZone.GMT_ZONE
-    val day = Date(date.atStartOfDayIn(TimeZone.UTC).toEpochMilliseconds())
-    // Besides the text, ICU (built into Android) can tell which characters are the month
-    // and which the year, whatever the language's word order or grammar.
-    val chars = format.formatToCharacterIterator(day)
-    var month: IntRange? = null
-    var year: IntRange? = null
+actual fun formatDays(first: LocalDate, last: LocalDate): DateLabel {
+    // ICU (built into Android) formats dates in the user's language and also tells which
+    // characters are the month and which the year, whatever the word order or grammar.
+    val start = localMidnight(first)
+    if (first == last) {
+        val format = IcuDateFormat.getDateInstance(IcuDateFormat.FULL)
+        return DateLabel(format.format(start), monthAndYear(format.formatToCharacterIterator(start)))
+    }
+    // A range is written without repeating what both ends share: "Mon, 3 – Sat, 8 Jun 2024".
+    val format = DateIntervalFormat.getInstance("yMMMEd")
+    val interval = DateInterval(start.time, localMidnight(last).time)
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) { // field positions need Android 12
+        return DateLabel(format.format(interval, StringBuffer(), FieldPosition(0)).toString(), emptyList())
+    }
+    val formatted = format.formatToValue(interval)
+    return DateLabel(formatted.toString(), monthAndYear(formatted.toCharacterIterator()))
+}
+
+private fun localMidnight(date: LocalDate): Date =
+    Date.from(date.toJavaLocalDate().atStartOfDay(ZoneId.systemDefault()).toInstant())
+
+/** Where the month and year fields are in a formatted date. */
+private fun monthAndYear(chars: AttributedCharacterIterator): List<IntRange> {
+    val ranges = mutableListOf<IntRange>()
     var i = chars.beginIndex
     while (i < chars.endIndex) {
         chars.index = i
-        val runEnd = chars.runLimit // end of the stretch belonging to the same field
+        val runEnd = chars.runLimit // end of the stretch with the same fields
         val fields = chars.attributes.keys
-        if (IcuDateFormat.Field.MONTH in fields) month = i until runEnd
-        if (IcuDateFormat.Field.YEAR in fields) year = i until runEnd
+        if (IcuDateFormat.Field.MONTH in fields || IcuDateFormat.Field.YEAR in fields) ranges += i until runEnd
         i = runEnd
     }
-    return DateLabel(format.format(day), month, year)
+    return ranges
 }

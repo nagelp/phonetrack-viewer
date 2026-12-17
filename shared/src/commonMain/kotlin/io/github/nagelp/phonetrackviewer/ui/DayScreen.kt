@@ -1,6 +1,7 @@
 package io.github.nagelp.phonetrackviewer.ui
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -9,26 +10,33 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomAppBar
 import androidx.compose.material3.Card
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SelectableDates
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,9 +46,10 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.nagelp.phonetrackviewer.DayState
+import io.github.nagelp.phonetrackviewer.DaysState
 import io.github.nagelp.phonetrackviewer.api.TrackDevice
 import io.github.nagelp.phonetrackviewer.api.TrackPoint
 import io.github.nagelp.phonetrackviewer.today
@@ -48,7 +57,7 @@ import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
-import kotlinx.datetime.minus
+import kotlinx.datetime.daysUntil
 import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
 import org.maplibre.compose.camera.CameraFit
@@ -62,6 +71,7 @@ import org.maplibre.compose.layer.CircleLayer
 import org.maplibre.compose.layer.LineLayer
 import org.maplibre.compose.map.MapState
 import org.maplibre.compose.map.MaplibreMap
+import org.maplibre.compose.map.rememberMapState
 import org.maplibre.compose.overlay.AttributionDefaults
 import org.maplibre.compose.overlay.BasicAttributionLinks
 import org.maplibre.compose.overlay.BasicDisappearingCompassButton
@@ -69,7 +79,6 @@ import org.maplibre.compose.overlay.BasicExpandingAttributionButton
 import org.maplibre.compose.overlay.BasicScaleBar
 import org.maplibre.compose.overlay.MapOverlay
 import org.maplibre.compose.overlay.MaplibreLogo
-import org.maplibre.compose.map.rememberMapState
 import org.maplibre.compose.source.GeoJsonData
 import org.maplibre.compose.source.rememberGeoJsonSource
 import org.maplibre.compose.style.BaseStyle
@@ -83,21 +92,33 @@ import kotlin.time.Instant
 private const val MAP_STYLE_LIGHT = "https://tiles.openfreemap.org/styles/liberty"
 private const val MAP_STYLE_DARK = "https://tiles.openfreemap.org/styles/fiord"
 
-/** One device's track for one day, with day navigation at the bottom. */
+// Ranges longer than this many months ask for confirmation first: with about 1,000 points
+// per day, loading them takes a while.
+private const val LARGE_RANGE_MONTHS = 3
+
+/** One device's track for one day or a range of days, with day navigation at the bottom. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DayScreen(
     device: TrackDevice,
     /** Not the user's current phone: then old dates get a subtle hint, see below. */
     isOlderDevice: Boolean,
-    state: DayState,
+    state: DaysState,
     darkMap: Boolean,
     onDarkMapChange: (Boolean) -> Unit,
-    onDateChange: (LocalDate) -> Unit,
+    onDaysChange: (first: LocalDate, last: LocalDate) -> Unit,
     onBack: () -> Unit,
 ) {
-    var pickingDate by remember { mutableStateOf(false) }
-    val isToday = state.date >= today()
+    var pickingDays by remember { mutableStateOf(false) }
+    // A large range waiting for the user's OK: (first, last).
+    var largeRange by remember { mutableStateOf<Pair<LocalDate, LocalDate>?>(null) }
+    val reachesToday = state.last >= today()
+    // The arrows move by the shown number of days: one day, or the whole range.
+    val length = state.first.daysUntil(state.last) + 1
+    fun shift(days: Int) = onDaysChange(
+        state.first.plus(days, DateTimeUnit.DAY),
+        state.last.plus(days, DateTimeUnit.DAY),
+    )
 
     Scaffold(
         topBar = {
@@ -116,23 +137,23 @@ fun DayScreen(
         },
         bottomBar = {
             BottomAppBar {
-                IconButton(onClick = { onDateChange(state.date.minus(1, DateTimeUnit.DAY)) }) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous day")
+                IconButton(onClick = { shift(-length) }) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Earlier")
                 }
-                TextButton(onClick = { pickingDate = true }, modifier = Modifier.weight(1f)) {
-                    // For an older device, mark month and year of a day in an earlier month.
+                TextButton(onClick = { pickingDays = true }, modifier = Modifier.weight(1f)) {
+                    // For an older device, mark month and year of days in an earlier month.
                     // That hints that the user may have picked an old phone by mistake.
-                    val label = formatDate(state.date)
+                    val label = formatDays(state.first, state.last)
                     val now = today()
-                    val earlierMonth = state.date.year != now.year || state.date.month != now.month
+                    val earlierMonth = state.last.year != now.year || state.last.month != now.month
                     val mark = isOlderDevice && earlierMonth
-                    Text(if (mark) highlightMonthAndYear(label) else AnnotatedString(label.text))
+                    Text(
+                        if (mark) highlightMonthAndYear(label) else AnnotatedString(label.text),
+                        textAlign = TextAlign.Center,
+                    )
                 }
-                IconButton(
-                    onClick = { onDateChange(state.date.plus(1, DateTimeUnit.DAY)) },
-                    enabled = !isToday,
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next day")
+                IconButton(onClick = { shift(length) }, enabled = !reachesToday) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Later")
                 }
             }
         },
@@ -144,7 +165,8 @@ fun DayScreen(
             }
             val message = when {
                 state.error != null -> state.error
-                !state.loading && state.points.isEmpty() -> "No points on this day."
+                !state.loading && state.points.isEmpty() ->
+                    if (length == 1) "No points on this day." else "No points on these days."
                 else -> null
             }
             if (message != null) {
@@ -155,11 +177,32 @@ fun DayScreen(
         }
     }
 
-    if (pickingDate) {
-        DatePickerDialogFor(
-            date = state.date,
-            onPicked = { pickingDate = false; onDateChange(it) },
-            onDismiss = { pickingDate = false },
+    if (pickingDays) {
+        DaysPickerDialog(
+            first = state.first,
+            last = state.last,
+            onPicked = { first, last ->
+                pickingDays = false
+                if (isLargeRange(first, last)) largeRange = first to last else onDaysChange(first, last)
+            },
+            onDismiss = { pickingDays = false },
+        )
+    }
+
+    largeRange?.let { (first, last) ->
+        AlertDialog(
+            onDismissRequest = { largeRange = null },
+            title = { Text("Large time range") },
+            text = {
+                Text(
+                    "You have selected ${first.daysUntil(last) + 1} days. " +
+                        "Loading the data will take a while.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { largeRange = null; onDaysChange(first, last) }) { Text("Load") }
+            },
+            dismissButton = { TextButton(onClick = { largeRange = null }) { Text("Cancel") } },
         )
     }
 }
@@ -171,7 +214,7 @@ fun DayScreen(
 private fun highlightMonthAndYear(label: DateLabel) = buildAnnotatedString {
     append(label.text)
     val marks = mutableListOf<IntRange>()
-    for (part in listOfNotNull(label.month, label.year).sortedBy { it.first }) {
+    for (part in label.monthAndYear.sortedBy { it.first }) {
         val previous = marks.lastOrNull()
         if (previous != null && label.text.substring(previous.last + 1, part.first).isBlank()) {
             marks[marks.lastIndex] = previous.first..part.last
@@ -281,28 +324,105 @@ private fun boundsOf(positions: List<Position>) = BoundingBox(
     north = positions.maxOf { it.latitude },
 )
 
+/** True if the days [first] to [last] span more than [LARGE_RANGE_MONTHS] months. */
+private fun isLargeRange(first: LocalDate, last: LocalDate) =
+    last.plus(1, DateTimeUnit.DAY) > first.plus(LARGE_RANGE_MONTHS, DateTimeUnit.MONTH)
+
+/**
+ * Picks one day or a range of days. A switch at the top chooses between Material's day
+ * picker (the common case: one tap) and its range picker (tap the first and the last day).
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DatePickerDialogFor(date: LocalDate, onPicked: (LocalDate) -> Unit, onDismiss: () -> Unit) {
-    // Material's date picker counts in milliseconds at midnight UTC.
-    val todayMillis = today().atStartOfDayIn(TimeZone.UTC).toEpochMilliseconds()
-    val pickerState = rememberDatePickerState(
-        initialSelectedDateMillis = date.atStartOfDayIn(TimeZone.UTC).toEpochMilliseconds(),
-        selectableDates = object : SelectableDates {
-            override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis <= todayMillis
-        },
+private fun DaysPickerDialog(
+    first: LocalDate,
+    last: LocalDate,
+    onPicked: (first: LocalDate, last: LocalDate) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    // Opens in the mode of what is shown now.
+    var rangeMode by rememberSaveable { mutableStateOf(first != last) }
+    // Material's date pickers count in milliseconds at midnight UTC.
+    val todayMillis = today().utcMillis()
+    val notInFuture = object : SelectableDates {
+        override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis <= todayMillis
+    }
+    val dayState = rememberDatePickerState(
+        initialSelectedDateMillis = first.utcMillis(),
+        selectableDates = notInFuture,
     )
+    // A range starts empty when coming from a single day: just tap the first and the last day.
+    val rangeState = rememberDateRangePickerState(
+        initialSelectedStartDateMillis = if (first != last) first.utcMillis() else null,
+        initialSelectedEndDateMillis = if (first != last) last.utcMillis() else null,
+        initialDisplayedMonthMillis = first.utcMillis(), // open at the shown month, not today's
+        selectableDates = notInFuture,
+    )
+
     DatePickerDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
             TextButton(onClick = {
-                val millis = pickerState.selectedDateMillis
-                if (millis == null) onDismiss()
-                else onPicked(Instant.fromEpochMilliseconds(millis).toLocalDateTime(TimeZone.UTC).date)
+                if (rangeMode) {
+                    val start = rangeState.selectedStartDateMillis?.toLocalDate()
+                    // Only a start picked: that's a single day.
+                    val end = rangeState.selectedEndDateMillis?.toLocalDate() ?: start
+                    if (start != null && end != null) onPicked(start, end) else onDismiss()
+                } else {
+                    val day = dayState.selectedDateMillis?.toLocalDate()
+                    if (day != null) onPicked(day, day) else onDismiss()
+                }
             }) { Text("OK") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     ) {
-        DatePicker(pickerState)
+        // The dialog stacks its content in a Box, so arrange ours in a Column ourselves.
+        Column {
+            SingleChoiceSegmentedButtonRow(
+                Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 16.dp),
+            ) {
+                SegmentedButton(
+                    selected = !rangeMode,
+                    onClick = { rangeMode = false },
+                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                ) { Text("Day") }
+                SegmentedButton(
+                    selected = rangeMode,
+                    onClick = { rangeMode = true },
+                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                ) { Text("Range") }
+            }
+            if (rangeMode) {
+                // Scrolls through the months; takes the rest of the dialog's height. The
+                // headline says what to tap next, then shows the picked range.
+                val start = rangeState.selectedStartDateMillis?.toLocalDate()
+                val end = rangeState.selectedEndDateMillis?.toLocalDate()
+                DateRangePicker(
+                    rangeState,
+                    modifier = Modifier.weight(1f),
+                    title = null,
+                    headline = {
+                        Text(
+                            when {
+                                start == null -> "Tap the first day"
+                                end == null -> "Tap the last day"
+                                else -> formatDays(start, end).text
+                            },
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 12.dp),
+                        )
+                    },
+                    showModeToggle = false,
+                )
+            } else {
+                // Without title and headline: the dialog has a fixed maximum height, and the
+                // calendar needs the room below the switch.
+                DatePicker(dayState, title = null, headline = null, showModeToggle = false)
+            }
+        }
     }
 }
+
+private fun LocalDate.utcMillis() = atStartOfDayIn(TimeZone.UTC).toEpochMilliseconds()
+
+private fun Long.toLocalDate() = Instant.fromEpochMilliseconds(this).toLocalDateTime(TimeZone.UTC).date

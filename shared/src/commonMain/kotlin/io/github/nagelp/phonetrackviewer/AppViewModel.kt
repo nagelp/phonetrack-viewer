@@ -50,8 +50,10 @@ sealed interface Loadable<out T> {
     data class Failed(val message: String) : Loadable<Nothing>
 }
 
-data class DayState(
-    val date: LocalDate,
+/** The shown days, from [first] to [last] inclusive: the same date for a single day. */
+data class DaysState(
+    val first: LocalDate,
+    val last: LocalDate = first,
     val loading: Boolean = false,
     val points: List<TrackPoint> = emptyList(),
     val error: String? = null,
@@ -178,11 +180,11 @@ class AppViewModel(
         settings.darkMap = dark
     }
 
-    // ---- One day of one device ----
+    // ---- Days of one device ----
 
-    var day: DayState by mutableStateOf(DayState(date = today()))
+    var days: DaysState by mutableStateOf(DaysState(first = today()))
         private set
-    private var dayJob: Job? = null
+    private var daysJob: Job? = null
 
     /** Opens today, or the device's last day with points if it has none since. */
     fun openDevice(device: TrackDevice) {
@@ -191,32 +193,34 @@ class AppViewModel(
             Instant.fromEpochSeconds(it).toLocalDateTime(TimeZone.currentSystemDefault()).date
         }
         val today = today()
-        showDate(if (lastDay != null && lastDay < today) lastDay else today)
+        val day = if (lastDay != null && lastDay < today) lastDay else today
+        showDays(day, day)
     }
 
-    fun showDate(date: LocalDate) {
+    /** Shows the days from [first] to [last], both included. */
+    fun showDays(first: LocalDate, last: LocalDate) {
         val device = (screen as? Screen.Day)?.device ?: return
         val client = phoneTrack ?: return
-        dayJob?.cancel() // a newer request wins; don't let an old answer overwrite it
-        day = DayState(date, loading = true)
-        dayJob = viewModelScope.launch {
-            // A "day" is midnight to midnight in the phone's current time zone.
+        daysJob?.cancel() // a newer request wins; don't let an old answer overwrite it
+        days = DaysState(first, last, loading = true)
+        daysJob = viewModelScope.launch {
+            // Days go from midnight to midnight in the phone's current time zone.
             val zone = TimeZone.currentSystemDefault()
-            val from = date.atStartOfDayIn(zone).epochSeconds
-            val until = date.plus(1, DateTimeUnit.DAY).atStartOfDayIn(zone).epochSeconds
-            day = try {
-                DayState(date, points = client.points(device, from, until))
+            val from = first.atStartOfDayIn(zone).epochSeconds
+            val until = last.plus(1, DateTimeUnit.DAY).atStartOfDayIn(zone).epochSeconds
+            days = try {
+                DaysState(first, last, points = client.points(device, from, until))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                DayState(date, error = describeError(e))
+                DaysState(first, last, error = describeError(e))
             }
         }
     }
 
     fun back() {
         if (screen is Screen.Day) {
-            dayJob?.cancel()
+            daysJob?.cancel()
             screen = Screen.Devices
         }
     }
