@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The themed icon: ic_launcher_foreground.xml in one colour. Android only uses the shape
+  and colours it itself, so the phone is a hole in the pin.
+  A map pin with a phone that shows a track. The pin is from the icon of the PhoneTrack
+  server app (img/app.svg, Apache License 2.0, see LICENSES/Apache-2.0.txt). Changed: new
+  phone, track added, other colours.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Drawn on PhoneTrack's 512 units, scaled into the part every launcher shows. -->
+    <group
+        android:translateX="23.6"
+        android:translateY="24"
+        android:scaleX="0.1172"
+        android:scaleY="0.1172">
+        <path
+            android:fillColor="#FFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="m259.78 0.63281c-22.471-0.0036-38.727 2.4744-58.799 8.959-29.117 9.4067-54.594 25.063-76.607 47.076-30.622 30.622-49.604 69.627-54.885 112.78-1.9489 15.926-1.178 36.707 1.9082 51.393 10.072 47.926 41.535 113.02 87.23 180.46 36.079 53.253 75.774 98.778 94.123 107.95 2.5241 1.2613 5.7546 2.293 7.1777 2.293 15.42 0 60.84-50.154 104.45-115.34 41.154-61.515 70.636-121.5 81.744-166.3 3.9051-15.752 5.0957-25.084 5.0762-39.805-0.0567-42.93-14.425-83.339-42.115-118.45-5.5275-7.0087-21.984-23.441-29.146-29.102-24.308-19.21-52.287-32.35-81.566-38.311-13.385-2.725-22.767-3.6029-38.588-3.6055zM201,42h118a38,38 0 0 1 38,38v224a38,38 0 0 1 -38,38h-118a38,38 0 0 1 -38,-38v-224a38,38 0 0 1 38,-38z" />
+        <path
+            android:pathData="M214,272C206,196 214,112 244,116C276,120 244,262 276,266C306,270 312,190 304,118"
+            android:strokeWidth="20"
+            android:strokeColor="#FFFFFF"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M191,272a23,23 0 1 0 46,0a23,23 0 1 0 -46,0zM281,114a23,23 0 1 0 46,0a23,23 0 1 0 -46,0z" />
+    </group>
+</vector>

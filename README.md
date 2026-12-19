@@ -40,4 +40,8 @@ SDK with `ANDROID_HOME` or a `local.properties` file containing `sdk.dir=/path/t
 
 MIT. See [LICENSE](LICENSE).
 
+The pin in the app icon is from the icon of [PhoneTrack](https://github.com/julien-nc/phonetrack),
+changed; some icons inside the app are Google's Material Icons. Both are licensed under the
+[Apache License 2.0](LICENSES/Apache-2.0.txt).
+
 Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.
