@@ -35,9 +35,6 @@ import kotlin.time.Instant
 private const val TAIL_SECONDS = 0.7
 private const val TAIL_PIECES = 24
 
-/** Shorter pauses show no clock: it would only flicker. */
-private const val MIN_CLOCK_SECONDS = 0.35
-
 private val ClockInk = Color(0xFF202020)
 private val CLOCK_RADIUS = 36.dp
 
@@ -95,7 +92,7 @@ fun ReplayOverlay(
         }
 
         val step = replay.stepAt(elapsed)
-        if (step.pause && step.seconds >= MIN_CLOCK_SECONDS) {
+        if (step.pause && step.seconds > 0) {
             val device = colors.indices.firstOrNull { replay.positionAt(it, elapsed) != null }
             val dot = device?.let { onScreen(it, elapsed) }
             if (dot != null && Rect(Offset.Zero, size).contains(dot)) {

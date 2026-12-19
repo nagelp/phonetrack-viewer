@@ -73,6 +73,27 @@ class ReplayTest {
     }
 
     @Test
+    fun aRangePausesAtItsLongestStops() {
+        // 6 days, each with 8 stops of 30 minutes between drives, then the night.
+        val points = (0 until 6).flatMap { day ->
+            (0 until 9).flatMap { i ->
+                val m = day * 24 * 60 + 480 + i * 60
+                val lat = 50.0 + i % 2 * 0.2
+                listOf(m to lat, m + 30 to lat) // then 30 minutes of driving
+            }
+        }
+        val replay = assertNotNull(buildReplay(listOf(track(*points.toTypedArray()))))
+        val pauses = replay.steps.filter { it.pause }
+        val shown = pauses.filter { it.seconds > 0 }
+        assertTrue(shown.size in 10..20, "${shown.size} of ${pauses.size}")
+        assertTrue(shown.all { it.seconds >= 0.4 }, "${shown.map { it.seconds }}")
+        // All 5 nights are among them, with more time than the breaks.
+        val nights = shown.filter { it.until - it.from > 5 * 60 * 60 }
+        assertEquals(5, nights.size)
+        assertTrue(nights.minOf { it.seconds } > (shown - nights.toSet()).maxOf { it.seconds })
+    }
+
+    @Test
     fun nothingToReplay() {
         assertNull(buildReplay(emptyList()))
         assertNull(buildReplay(listOf(track(0 to 50.0))))

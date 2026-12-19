@@ -18,12 +18,19 @@ private const val MAX_REPLAY_SECONDS = 30.0
 /** Pauses (stops) take this long on average, but together at most half of the replay. */
 private const val PAUSE_SECONDS = 1.2
 
+/**
+ * With many stops they get shorter, down to this average: less, and the clock couldn't be
+ * read. If that's still too much, only the longest stops get a pause.
+ */
+private const val MIN_PAUSE_SECONDS = 0.6
+
 /** Slower than this for [STOP_MIN_SECONDS] is a pause: not even a slow walk (1 km/h). */
 private const val MIN_MOVING_SPEED = 0.3 // m/s
 
 /**
  * A part of the replay: real time [from] to [until] (Unix seconds), shown within [seconds]
- * starting at [startsAt] seconds into the replay. In a [pause] no device moves.
+ * starting at [startsAt] seconds into the replay. In a [pause] no device moves; if its
+ * [seconds] are 0, the replay skips it.
  */
 class ReplayStep(val from: Long, val until: Long, val pause: Boolean, val startsAt: Double, val seconds: Double)
 
@@ -33,7 +40,8 @@ class ReplayStep(val from: Long, val until: Long, val pause: Boolean, val starts
  *
  * While a device moves, the replay runs proportionally to real time: fast travel looks fast.
  * Stops can't be proportional, or the replay of a normal day would stand still most of the
- * time. Each gets a short pause instead, somewhat longer for longer stops.
+ * time. Each gets a short pause instead, somewhat longer for longer stops. If there are too
+ * many stops, as in a range of days, only the longest get one; the replay skips the others.
  *
  * Elapsed times are seconds since the start of the replay, from 0 to [seconds].
  */
@@ -94,7 +102,8 @@ fun buildReplay(tracks: List<DeviceTrack>): Replay? {
     // Share out the replay's seconds.
     val extraDays = (end - start) / DAY_SECONDS - 1
     val total = (MIN_REPLAY_SECONDS + SECONDS_PER_EXTRA_DAY * extraDays).coerceIn(MIN_REPLAY_SECONDS, MAX_REPLAY_SECONDS)
-    val pauses = parts.filter { it.pause }
+    val mostPauses = (total / 2 / MIN_PAUSE_SECONDS).toInt()
+    val pauses = parts.filter { it.pause }.sortedByDescending { it.until - it.from }.take(mostPauses).toSet()
     val pauseSeconds = minOf(pauses.size * PAUSE_SECONDS, total / 2)
     val movingTime = parts.filter { !it.pause }.sumOf { it.until - it.from }
     // Most of the pause time is shared equally, the rest by length. The square root keeps
@@ -103,10 +112,10 @@ fun buildReplay(tracks: List<DeviceTrack>): Replay? {
     val pauseWeights = pauses.sumOf(::weight)
     var startsAt = 0.0
     val steps = parts.map { part ->
-        val seconds = if (part.pause) {
-            pauseSeconds * (0.7 / pauses.size + 0.3 * weight(part) / pauseWeights)
-        } else {
-            (total - pauseSeconds) * (part.until - part.from) / movingTime
+        val seconds = when {
+            !part.pause -> (total - pauseSeconds) * (part.until - part.from) / movingTime
+            part in pauses -> pauseSeconds * (0.7 / pauses.size + 0.3 * weight(part) / pauseWeights)
+            else -> 0.0
         }
         ReplayStep(part.from, part.until, part.pause, startsAt, seconds).also { startsAt += seconds }
     }
