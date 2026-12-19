@@ -2,6 +2,8 @@ package io.github.nagelp.phonetrackviewer.ui
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.nagelp.phonetrackviewer.AccountStore
 import io.github.nagelp.phonetrackviewer.AppViewModel
@@ -17,6 +19,8 @@ import io.github.nagelp.phonetrackviewer.Settings
 fun App(accountStore: AccountStore, localNetwork: LocalNetwork, settings: Settings) {
     // Returns the existing ViewModel after a rotation, or creates one the first time.
     val vm = viewModel { AppViewModel(accountStore, localNetwork, settings) }
+    // ON_START: the app becomes visible, at its start and whenever the user returns to it.
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { vm.onReturn() }
     AppTheme {
         when (val screen = vm.screen) {
             Screen.Login -> LoginScreen(

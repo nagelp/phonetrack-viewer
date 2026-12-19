@@ -195,6 +195,7 @@ fun MapScreen(
             TrackMap(
                 state.tracks,
                 state.lastKnown,
+                state.reloaded,
                 hiddenDevices,
                 darkMap,
                 replaying = replaying,
@@ -337,6 +338,8 @@ private class MapTrack(track: DeviceTrack, val color: Color) {
 private fun TrackMap(
     tracks: List<DeviceTrack>,
     lastKnown: LastKnown?,
+    /** The same days with new data: see [DaysState.reloaded]. */
+    reloaded: Boolean,
     hiddenDevices: Set<String>,
     dark: Boolean,
     replaying: Boolean,
@@ -372,13 +375,15 @@ private fun TrackMap(
 
     // Move the camera to show all visible tracks whenever new points arrive (not when a
     // device is checked or unchecked). The first time it jumps; after that it flies, so
-    // the user sees where the new days are.
+    // the user sees where the new days are. If the same days were just reloaded, it stays,
+    // unless the last known position would be off the screen.
     var firstFit by remember { mutableStateOf(true) }
     LaunchedEffect(mapTracks, lastKnown) {
         val lastPosition = lastKnown?.takeIf { it.device.key !in hiddenDevices }?.point
             ?.let { Position(longitude = it.lon, latitude = it.lat) }
         val positions = visible.flatMap { it.positions } + listOfNotNull(lastPosition)
         if (positions.isEmpty()) return@LaunchedEffect
+        if (reloaded && !firstFit && (lastPosition == null || mapState.shows(lastPosition))) return@LaunchedEffect
         val bounds = boundsOf(positions)
         val tiny = bounds.east - bounds.west < 0.0005 && bounds.north - bounds.south < 0.0005
         val fit = CameraFit(margin = DpPadding(48.dp, 48.dp, 48.dp, 48.dp))
@@ -488,6 +493,13 @@ private fun MapControls(mapState: MapState, dark: Boolean) {
             )
         }
     }
+}
+
+/** Whether [position] is inside the visible part of the map. */
+private fun MapState.shows(position: Position): Boolean {
+    val viewport = viewport ?: return false
+    val at = viewport.screenLocationFromPosition(position) ?: return false
+    return at.x in 0.dp..viewport.size.width && at.y in 0.dp..viewport.size.height
 }
 
 private fun boundsOf(positions: List<Position>) = BoundingBox(

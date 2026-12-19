@@ -73,6 +73,8 @@ data class DaysState(
     val tracks: List<DeviceTrack> = emptyList(),
     val lastKnown: LastKnown? = null,
     val error: String? = null,
+    /** These same days were just reloaded in the background: leave the map where it is. */
+    val reloaded: Boolean = false,
 )
 
 /** The last known position of a device. */
@@ -181,11 +183,7 @@ class AppViewModel(
         viewModelScope.launch {
             devices = Loadable.Loading
             devices = try {
-                Loadable.Loaded(
-                    client.sessions()
-                        .flatMap { it.devices }
-                        .sortedByDescending { it.lastSeen ?: Long.MIN_VALUE },
-                )
+                Loadable.Loaded(fetchDevices(client))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -194,6 +192,9 @@ class AppViewModel(
             showDays(days.first, days.last)
         }
     }
+
+    private suspend fun fetchDevices(client: PhoneTrackClient): List<TrackDevice> =
+        client.sessions().flatMap { it.devices }.sortedByDescending { it.lastSeen ?: Long.MIN_VALUE }
 
     fun setDeviceVisible(device: TrackDevice, visible: Boolean) {
         hiddenDevices = if (visible) hiddenDevices - device.key else hiddenDevices + device.key
@@ -221,16 +222,50 @@ class AppViewModel(
         private set
     private var daysJob: Job? = null
 
-    /**
-     * The days shown last time. If they ended "today" back then, they are moved to end
-     * today now: yesterday's "today" becomes today, "the last 7 days" stay the last 7 days.
-     */
+    /** When days were last loaded successfully (Unix seconds). */
+    private var loadedAt = 0L
+
+    /** The days shown last time, or today. */
     private fun initialDays(): DaysState {
-        val today = today()
-        val saved = settings.lastDays ?: return DaysState(today, loading = true)
-        if (!saved.endedToday) return DaysState(saved.first, saved.last, loading = true)
-        val shift = saved.last.daysUntil(today)
-        return DaysState(saved.first.plus(shift, DateTimeUnit.DAY), today, loading = true)
+        val saved = settings.lastDays?.asOf(today()) ?: return DaysState(today(), loading = true)
+        return DaysState(saved.first, saved.last, loading = true)
+    }
+
+    /**
+     * The user came back to the app: if the shown days end today, load what is new. The old
+     * data stays visible meanwhile, and also if loading fails (no connection, for example).
+     */
+    fun onReturn() {
+        val client = phoneTrack ?: return
+        if (days.loading || devices is Loadable.Loading) return // also when the app just started
+        val wanted = settings.lastDays?.asOf(today()) ?: return
+        if (!wanted.endedToday) return
+        if (wanted.last != days.last || days.error != null || devices is Loadable.Failed) {
+            // A new day has begun, or there is nothing to keep: load as if the app had started.
+            days = DaysState(wanted.first, wanted.last, loading = true)
+            loadDevices()
+            return
+        }
+        if (Clock.System.now().epochSeconds - loadedAt < MIN_RELOAD_SECONDS) return
+        val shown = days
+        days = shown.copy(loading = true)
+        daysJob?.cancel()
+        daysJob = viewModelScope.launch {
+            val newDevices = try {
+                fetchDevices(client)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            val newDays = newDevices?.let { loadDays(client, it, shown.first, shown.last) }
+            if (newDays == null || newDays.error != null) {
+                days = shown
+            } else {
+                devices = Loadable.Loaded(newDevices)
+                days = newDays.copy(reloaded = true)
+            }
+        }
     }
 
     /** Shows the days from [first] to [last], both included, for all devices. */
@@ -267,6 +302,7 @@ class AppViewModel(
                     }
                     .awaitAll()
             }
+            loadedAt = Clock.System.now().epochSeconds
             val newest = allDevices.firstOrNull { it.lastPoint != null }.takeIf { last >= today() }
             DaysState(
                 first,
@@ -354,6 +390,9 @@ class AppViewModel(
 }
 
 fun today(): LocalDate = Clock.System.todayIn(TimeZone.currentSystemDefault())
+
+/** Coming back to the app within this time doesn't reload: see [AppViewModel.onReturn]. */
+private const val MIN_RELOAD_SECONDS = 60
 
 /** A random day must have moved this far: see [AppViewModel.showRandomDay]. */
 const val RANDOM_DAY_MIN_RADIUS_METERS = 2_000.0
