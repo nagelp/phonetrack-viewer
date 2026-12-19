@@ -1,6 +1,6 @@
 # PhoneTrack Viewer
 
-A small, fast Android app for browsing your location history from the
+A simple Android app for browsing your location history from the
 [Nextcloud PhoneTrack](https://github.com/julien-nc/phonetrack) app. Pick a
 date range and see where you were on a detailed OpenStreetMap-based map.
 
@@ -8,7 +8,7 @@ PhoneTrack Viewer only *reads* your data. Logging stays with a logger app such
 as [PhoneTrack for Android](https://gitlab.com/eneiluj/phonetrack-android),
 GPSLogger, OwnTracks or Colota.
 
-**Status:** early development, not usable yet.
+**Status:** early development, but quite useful already.
 
 ## Planned features
 
