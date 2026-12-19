@@ -41,12 +41,15 @@ fun LoginScreen(
 ) {
     // rememberSaveable: the typed text survives rotation.
     var server by rememberSaveable { mutableStateOf("") }
+    var showingAbout by rememberSaveable { mutableStateOf(false) }
     val uriHandler = LocalUriHandler.current
     val busy = state is LoginState.Starting || state is LoginState.WaitingForBrowser
     val submit = { if (server.isNotBlank() && !busy) onLogIn(server) { uriHandler.openUri(it) } }
     val requestLocalNetwork = rememberLocalNetworkPermissionRequest { granted ->
         if (granted) onLogIn(server) { uriHandler.openUri(it) } else onLocalNetworkDenied()
     }
+
+    if (showingAbout) AboutDialog(onDismiss = { showingAbout = false })
 
     Scaffold { padding ->
         Column(
@@ -108,6 +111,8 @@ fun LoginScreen(
                     }
                 }
             }
+            // Here too: who can't log in should also be able to report it.
+            TextButton(onClick = { showingAbout = true }) { Text("About this app") }
         }
     }
 }

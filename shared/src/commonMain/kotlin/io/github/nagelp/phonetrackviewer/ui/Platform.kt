@@ -18,6 +18,10 @@ expect fun platformColorScheme(darkTheme: Boolean): ColorScheme?
 @Composable
 expect fun rememberLocalNetworkPermissionRequest(onResult: (granted: Boolean) -> Unit): () -> Unit
 
+/** The app's version, e.g. "0.1.0-beta". */
+@Composable
+expect fun appVersion(): String
+
 /** How the map is drawn: the graphics interface to use. */
 expect val mapRenderOptions: RenderOptions
 

@@ -44,6 +44,12 @@ actual fun rememberLocalNetworkPermissionRequest(onResult: (granted: Boolean) ->
     return { launcher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK) }
 }
 
+@Composable
+actual fun appVersion(): String {
+    val context = LocalContext.current
+    return context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
+}
+
 // By default the library uses Vulkan if the phone claims to support it, and shows no map at
 // all if that then fails, as it does with incomplete drivers. OpenGL works everywhere.
 actual val mapRenderOptions: RenderOptions =

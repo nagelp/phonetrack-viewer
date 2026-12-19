@@ -11,6 +11,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
@@ -53,6 +54,7 @@ fun DevicesSheet(
     onDismiss: () -> Unit,
 ) {
     var confirmLogOut by remember { mutableStateOf(false) }
+    var showingAbout by remember { mutableStateOf(false) }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
@@ -77,16 +79,23 @@ fun DevicesSheet(
                     }
                 }
             }
-            TextButton(
-                onClick = { confirmLogOut = true },
-                modifier = Modifier.align(Alignment.End).padding(end = 12.dp, top = 8.dp),
-            ) {
-                Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("Log out")
+            Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp)) {
+                TextButton(onClick = { showingAbout = true }) {
+                    Icon(Icons.Outlined.Info, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("About")
+                }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = { confirmLogOut = true }) {
+                    Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Log out")
+                }
             }
         }
     }
+
+    if (showingAbout) AboutDialog(onDismiss = { showingAbout = false })
 
     if (confirmLogOut) {
         AlertDialog(
