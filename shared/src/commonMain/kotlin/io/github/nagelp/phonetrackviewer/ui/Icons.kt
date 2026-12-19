@@ -42,6 +42,9 @@ val SmartphoneIcon: ImageVector = materialIcon(
         "M17,19H7V5h10v14z",
 )
 
+/** A square: stop the replay. */
+val StopIcon: ImageVector = materialIcon("Stop", "M6,6h12v12H6z")
+
 /** A 24×24 dp icon; Icon() tints it with the current content colour. */
 private fun materialIcon(name: String, pathData: String) =
     ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)

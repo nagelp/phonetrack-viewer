@@ -62,14 +62,21 @@ data class DeviceTrack(val device: TrackDevice, val points: List<TrackPoint>, va
  * The shown days, from [first] to [last] inclusive (the same date for a single day), with
  * the tracks of all devices that have points in them, hidden devices included: checking
  * a device then shows it at once, without loading.
+ *
+ * If the days include today, [lastKnown] is where the user's current phone (the device that
+ * sent a position most recently) was last, even if that was before [first].
  */
 data class DaysState(
     val first: LocalDate,
     val last: LocalDate = first,
     val loading: Boolean = false,
     val tracks: List<DeviceTrack> = emptyList(),
+    val lastKnown: LastKnown? = null,
     val error: String? = null,
 )
+
+/** The last known position of a device. */
+data class LastKnown(val device: TrackDevice, val point: TrackPoint)
 
 /**
  * The app's state and the actions that change it.
@@ -260,7 +267,13 @@ class AppViewModel(
                     }
                     .awaitAll()
             }
-            DaysState(first, last, tracks = tracks.filter { it.points.isNotEmpty() })
+            val newest = allDevices.firstOrNull { it.lastPoint != null }.takeIf { last >= today() }
+            DaysState(
+                first,
+                last,
+                tracks = tracks.filter { it.points.isNotEmpty() },
+                lastKnown = newest?.let { device -> lastKnownPoint(device, tracks)?.let { LastKnown(device, it) } },
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

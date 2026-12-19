@@ -39,7 +39,7 @@ class PhoneTrackClient(private val http: HttpClient, val account: Account) {
         val withLastSeen = coroutineScope {
             sessions.map { session ->
                 async {
-                    session.copy(devices = session.devices.map { it.copy(lastSeen = lastSeen(it)) })
+                    session.copy(devices = session.devices.map { it.copy(lastPoint = newestBefore(it, FAR_FUTURE)) })
                 }
             }.awaitAll()
         }
@@ -50,9 +50,6 @@ class PhoneTrackClient(private val http: HttpClient, val account: Account) {
             .map { session -> session.copy(devices = session.devices.sortedWith(compareBy(newestFirst) { it.lastSeen })) }
             .sortedWith(compareBy(newestFirst) { session -> session.devices.firstOrNull()?.lastSeen })
     }
-
-    /** Time of the device's newest point. */
-    private suspend fun lastSeen(device: TrackDevice): Long? = newestBefore(device, FAR_FUTURE)
 
     /**
      * About the time of the device's oldest point: at most a day before it. [lastSeen] is
@@ -72,15 +69,15 @@ class PhoneTrackClient(private val http: HttpClient, val account: Account) {
         return noneBefore
     }
 
-    /** Time of the device's newest point before [time]. When limited, the server returns the newest points. */
-    private suspend fun newestBefore(device: TrackDevice, time: Long): Long? {
+    /** The device's newest point before [time]. When limited, the server returns the newest points. */
+    private suspend fun newestBefore(device: TrackDevice, time: Long): TrackPoint? {
         val text = http.get("$baseUrl/session/${device.sessionId}/device/${device.id}/points") {
             authenticate(account)
             parameter("minTimestamp", 0)
             parameter("maxTimestamp", time)
             parameter("maxPoints", 1)
         }.bodyAsText()
-        return parsePoints(text).maxOfOrNull { it.time }
+        return parsePoints(text).maxByOrNull { it.time }
     }
 
     /** All points of [device] with `from <= time < until` (Unix seconds), oldest first. */

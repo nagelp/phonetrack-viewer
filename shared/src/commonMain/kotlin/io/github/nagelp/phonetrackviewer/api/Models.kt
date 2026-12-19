@@ -26,9 +26,12 @@ data class TrackDevice(
     val name: String,
     /** Colour chosen in PhoneTrack, e.g. `#ff8800`, or null. */
     val color: String?,
-    /** Unix time (seconds) of the newest point, or null if the device has none. */
-    val lastSeen: Long? = null,
+    /** The newest point, or null if the device has none. */
+    val lastPoint: TrackPoint? = null,
 ) {
+    /** Unix time (seconds) of the newest point, or null if the device has none. */
+    val lastSeen: Long? get() = lastPoint?.time
+
     /** Identifies the device across sessions, e.g. for saving which devices are hidden. */
     val key: String get() = "$sessionId/$id"
 }

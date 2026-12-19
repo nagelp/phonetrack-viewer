@@ -95,7 +95,7 @@ actual fun formatTimeRange(fromSeconds: Long, untilSeconds: Long): String =
         .format(DateInterval(fromSeconds * 1000, untilSeconds * 1000), StringBuffer(), FieldPosition(0))
         .toString()
 
-actual fun formatDuration(seconds: Long, narrow: Boolean): String {
+actual fun formatDuration(seconds: Long): String {
     val minutes = (seconds + 30) / 60
     val days = minutes / (24 * 60)
     val hours = minutes / 60 % 24
@@ -105,6 +105,6 @@ actual fun formatDuration(seconds: Long, narrow: Boolean): String {
         hours > 0 -> listOf(Measure(hours, MeasureUnit.HOUR), Measure(minutes % 60, MeasureUnit.MINUTE))
         else -> listOf(Measure(minutes, MeasureUnit.MINUTE))
     }.filterIndexed { i, measure -> i == 0 || measure.number.toLong() != 0L } // "2 hr", not "2 hr, 0 min"
-    val width = if (narrow) MeasureFormat.FormatWidth.NARROW else MeasureFormat.FormatWidth.SHORT
-    return MeasureFormat.getInstance(Locale.getDefault(), width).formatMeasures(*measures.toTypedArray())
+    return MeasureFormat.getInstance(Locale.getDefault(), MeasureFormat.FormatWidth.SHORT)
+        .formatMeasures(*measures.toTypedArray())
 }

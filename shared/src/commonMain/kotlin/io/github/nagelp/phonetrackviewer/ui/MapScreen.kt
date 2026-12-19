@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomAppBar
 import androidx.compose.material3.Card
@@ -38,6 +39,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -54,9 +56,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.nagelp.phonetrackviewer.DaysState
 import io.github.nagelp.phonetrackviewer.DeviceTrack
+import io.github.nagelp.phonetrackviewer.LastKnown
 import io.github.nagelp.phonetrackviewer.Loadable
+import io.github.nagelp.phonetrackviewer.Replay
 import io.github.nagelp.phonetrackviewer.api.TrackDevice
+import io.github.nagelp.phonetrackviewer.buildReplay
 import io.github.nagelp.phonetrackviewer.today
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
@@ -128,6 +135,11 @@ fun MapScreen(
     var pickingDays by remember { mutableStateOf(false) }
     // A large range waiting for the user's OK: (first, last).
     var largeRange by remember { mutableStateOf<Pair<LocalDate, LocalDate>?>(null) }
+    // The tapped stop, forgotten when other days are loaded.
+    var selectedStop by remember(state.tracks) { mutableStateOf<SelectedStop?>(null) }
+    // Whether the replay runs. Other days or devices end it.
+    var replaying by remember(state.tracks, hiddenDevices) { mutableStateOf(false) }
+    var replayTime by remember(replaying) { mutableStateOf<Long?>(null) }
     val reachesToday = state.last >= today()
     // The arrows move by the shown number of days: one day, or the whole range.
     val length = state.first.daysUntil(state.last) + 1
@@ -139,8 +151,15 @@ fun MapScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("PhoneTrack Viewer") },
+                title = {
+                    // During a replay, the time it is at: here it doesn't cover the track.
+                    Text(replayTime?.let { formatTime(it, withDate = length > 1) } ?: "PhoneTrack Viewer")
+                },
                 actions = {
+                    val canReplay = state.tracks.any { it.device.key !in hiddenDevices && it.points.size > 1 }
+                    IconButton(onClick = { selectedStop = null; replaying = !replaying }, enabled = canReplay) {
+                        if (replaying) Icon(StopIcon, "Stop replay") else Icon(Icons.Filled.PlayArrow, "Replay")
+                    }
                     // The icon shows what a tap switches to.
                     IconButton(onClick = { onDarkMapChange(!darkMap) }) {
                         if (darkMap) Icon(LightModeIcon, "Light map") else Icon(DarkModeIcon, "Dark map")
@@ -173,9 +192,17 @@ fun MapScreen(
         },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
-            // The tapped stop, forgotten when other days are loaded.
-            var selectedStop by remember(state.tracks) { mutableStateOf<SelectedStop?>(null) }
-            TrackMap(state.tracks, hiddenDevices, darkMap, onStopClick = { selectedStop = it }, Modifier.fillMaxSize())
+            TrackMap(
+                state.tracks,
+                state.lastKnown,
+                hiddenDevices,
+                darkMap,
+                replaying = replaying,
+                onReplayTimeChange = { replayTime = it },
+                onReplayFinished = { replaying = false },
+                onStopClick = { if (!replaying) selectedStop = it },
+                Modifier.fillMaxSize(),
+            )
             val loading = state.loading && devices !is Loadable.Failed
             if (loading) {
                 LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter))
@@ -309,8 +336,12 @@ private class MapTrack(track: DeviceTrack, val color: Color) {
 @Composable
 private fun TrackMap(
     tracks: List<DeviceTrack>,
+    lastKnown: LastKnown?,
     hiddenDevices: Set<String>,
     dark: Boolean,
+    replaying: Boolean,
+    onReplayTimeChange: (Long) -> Unit,
+    onReplayFinished: () -> Unit,
     /** Called with the stop the user tapped, or null for a tap elsewhere on the map. */
     onStopClick: (SelectedStop?) -> Unit,
     modifier: Modifier,
@@ -333,14 +364,20 @@ private fun TrackMap(
                 TrackLayers(track, dark, onStopClick = { index -> onStopClick(SelectedStop(track.device, track.stops[index])) })
             }
         }
+        if (lastKnown != null && lastKnown.device.key !in hiddenDevices) {
+            val color = parseHexColor(lastKnown.device.color) ?: fallbackColor
+            LastKnownLayers(lastKnown.point, onMap(color, dark), dark)
+        }
     }
 
     // Move the camera to show all visible tracks whenever new points arrive (not when a
     // device is checked or unchecked). The first time it jumps; after that it flies, so
     // the user sees where the new days are.
     var firstFit by remember { mutableStateOf(true) }
-    LaunchedEffect(mapTracks) {
-        val positions = visible.flatMap { it.positions }
+    LaunchedEffect(mapTracks, lastKnown) {
+        val lastPosition = lastKnown?.takeIf { it.device.key !in hiddenDevices }?.point
+            ?.let { Position(longitude = it.lon, latitude = it.lat) }
+        val positions = visible.flatMap { it.positions } + listOfNotNull(lastPosition)
         if (positions.isEmpty()) return@LaunchedEffect
         val bounds = boundsOf(positions)
         val tiny = bounds.east - bounds.west < 0.0005 && bounds.north - bounds.south < 0.0005
@@ -351,6 +388,15 @@ private fun TrackMap(
             else -> mapState.animateCameraToBounds(bounds, fit)
         }
         firstFit = false
+    }
+
+    // Prepared on a background thread when the replay starts: a long range has many points.
+    val replay by produceState<Replay?>(null, replaying, tracks, hiddenDevices) {
+        value = null
+        if (replaying) {
+            value = withContext(Dispatchers.Default) { buildReplay(tracks.filter { it.device.key !in hiddenDevices }) }
+            if (value == null) onReplayFinished() // nothing to show
+        }
     }
 
     // A tap that hits no stop marker closes the stop's card.
@@ -366,7 +412,15 @@ private fun TrackMap(
         modifier = modifier,
         state = mapState,
         interactions = interactions,
-        overlay = { MapControls(mapState, dark) },
+        overlay = {
+            MapControls(mapState, dark)
+            // `replaying` ends at once when the devices change, `replay` a moment later: without
+            // this check, an old replay could be drawn with the new list of colours.
+            replay?.takeIf { replaying }?.let {
+                val colors = visible.map { track -> onMap(track.color, dark) }
+                ReplayOverlay(it, colors, mapState, onReplayTimeChange, onReplayFinished)
+            }
+        },
     )
 }
 

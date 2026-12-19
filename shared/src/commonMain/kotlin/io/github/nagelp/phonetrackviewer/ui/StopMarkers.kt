@@ -65,12 +65,27 @@ private fun sizeOf(stop: Stop) = when {
     else -> StopSize.Short
 }
 
-/** The short text next to a stop on the map: "1h 48m", "until 07:45", "from 19:30". */
+/** The short text next to a stop on the map: "1h 48min", "until 07:45", "from 19:30". */
 private fun labelOf(stop: Stop) = when {
     stop.beginsBefore && stop.endsAfter -> "all day"
     stop.beginsBefore -> "until ${formatTime(stop.departure, withDate = false)}"
     stop.endsAfter -> "from ${formatTime(stop.arrival, withDate = false)}"
-    else -> formatDuration(stop.seconds, narrow = true)
+    else -> shortDuration(stop.seconds)
+}
+
+/**
+ * A duration for the map, rounded to minutes: "8min", "1h 48min", "2d 3h". Not "8m", which
+ * looks like 8 meters on a map. The unit symbols are international: no translation needed.
+ */
+internal fun shortDuration(seconds: Long): String {
+    val minutes = (seconds + 30) / 60
+    val days = minutes / (24 * 60)
+    val hours = minutes / 60 % 24
+    return when {
+        days > 0 -> if (hours > 0) "${days}d ${hours}h" else "${days}d"
+        hours > 0 -> if (minutes % 60 > 0) "${hours}h ${minutes % 60}min" else "${hours}h"
+        else -> "${minutes}min"
+    }
 }
 
 /**
@@ -149,7 +164,7 @@ fun StopCard(selected: SelectedStop, color: Color, modifier: Modifier = Modifier
             Box(Modifier.size(16.dp).background(color, CircleShape))
             Column {
                 Text(
-                    (if (open) "At least " else "") + formatDuration(stop.seconds, narrow = false),
+                    (if (open) "At least " else "") + formatDuration(stop.seconds),
                     style = MaterialTheme.typography.titleMedium,
                 )
                 Text(

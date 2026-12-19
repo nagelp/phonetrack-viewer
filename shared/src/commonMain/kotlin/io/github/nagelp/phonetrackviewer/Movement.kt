@@ -1,5 +1,6 @@
 package io.github.nagelp.phonetrackviewer
 
+import io.github.nagelp.phonetrackviewer.api.TrackDevice
 import io.github.nagelp.phonetrackviewer.api.TrackPoint
 import kotlin.math.PI
 import kotlin.math.cos
@@ -70,6 +71,18 @@ fun findStops(points: List<TrackPoint>): List<Stop> {
         }
     }
     return stops
+}
+
+/**
+ * The last known position of [device], with its time. [tracks] can be newer than the device
+ * list that [device] is from, so its track's end is preferred. If the track ends in a stop,
+ * this is the stop's centre, where the stop's marker is.
+ */
+fun lastKnownPoint(device: TrackDevice, tracks: List<DeviceTrack>): TrackPoint? {
+    val track = tracks.find { it.device.key == device.key && it.points.isNotEmpty() } ?: return device.lastPoint
+    val point = track.points.last()
+    val stop = track.stops.lastOrNull { it.endsAfter } ?: return point
+    return point.copy(lat = stop.lat, lon = stop.lon)
 }
 
 /** The stop made of `points[first..last]`, at their average position. */
