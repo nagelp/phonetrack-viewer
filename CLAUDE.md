@@ -18,6 +18,9 @@ Nextcloud PhoneTrack server app. Read-only: logging stays with separate logger a
   Firebase, Google Maps or proprietary analytics or crash reporting.
 - **No location permission.** The app only displays server data.
 - **Easy setup:** server URL, then Nextcloud Login Flow v2 in the browser.
+- **Privacy of the owner:** this repository is meant to be public. Nothing in it (code,
+  tests, notes, commit messages, screenshots) may show where the owner lives or works.
+  Test coordinates are around 51° N, 10° E.
 
 ## Stack
 
@@ -28,40 +31,37 @@ Nextcloud PhoneTrack server app. Read-only: logging stays with separate logger a
   (no key, OSM data). The style URL is configurable. MapLibre shows the OSM
   attribution, which must stay visible.
 - HTTP: Ktor client + kotlinx.serialization.
-- Local cache of points (SQLite, e.g. SQLDelight or Room KMP): first sync loads
-  everything, then only new points. Planned storage format: **one compressed
-  block per device and day**, not one row per point. Inside a block: points
-  delta-encoded against the previous point, zigzag varints, then deflate.
-  - lat/lon as integers in 1e-6 degrees (about 0.1 m).
-  - Speed in 0.1 m/s; accuracy, altitude and battery rounded to integers.
-
-  Measured on 277k real points (2026): 65 MB JSON, 9.2 MB gzip JSON, 1.6 MB in
-  this format with all fields, 0.9 MB with time and position only. About 10 MB
-  for six years, and loading a day means reading one small block.
-- Repository: GitHub `nagelp/phonetrack-viewer` (private for now), **SHA-256
-  object format** on purpose. Check that tools such as F-Droid's build server
-  support it before relying on them.
-- Development: VS Code + Gradle command line on the owner's PC "vision". Install
-  on the phone with `adb` (Wi-Fi debugging). Android Studio is optional.
+- No local cache (decided 2026-12-19): loading from the server is fast enough, and a cache
+  is hard to keep right. The app keeps only settings and the login.
+- Repository: GitHub `nagelp/phonetrack-viewer`, **SHA-256 object format** on purpose.
+  F-Droid's update check fails on such repositories as of December 2026
+  (fdroidserver issue 1374); the workaround is `UpdateCheckMode: RepoManifest`.
+- Development: VS Code + Gradle command line. Install on the phone with `adb` (Wi-Fi
+  debugging). Android Studio is optional.
 
 ## Project layout (since 2026-12-17)
 
 - `shared/`: Kotlin Multiplatform module, Android target only. `commonMain` holds the
   server client (`api/`), `AppViewModel` (all app state, one ViewModel) and the Compose UI
   (`ui/`). `androidMain` holds the `actual`s: SharedPreferences account store, OkHttp
-  engine, dynamic colour, back handler, date formatting.
+  engine, dynamic colour, date and duration formatting.
 - `androidApp/`: `MainActivity`, manifest, resources. AGP 9 built-in Kotlin.
 - Versions in `gradle/libs.versions.toml`. compileSdk 37.2 (Compose 1.13 needs ≥ 37.1),
   minSdk 26, JDK 21. maplibre-compose 0.22 uses the new `rememberMapState(baseStyle) {
   layers }` API; check its sources before relying on older examples.
 - Android 17 (API 37) blocks connections to LAN addresses unless the user grants
-  `ACCESS_LOCAL_NETWORK` (runtime permission; without it connections just time out). The
-  owner's server resolves to a LAN address at home, so the login screen asks for it when
-  the server is local (`AndroidLocalNetwork`).
-- The map overlay (scale bar, attribution, logo) is our own `MapControls` in `DayScreen.kt`,
+  `ACCESS_LOCAL_NETWORK` (runtime permission; without it connections just time out). Many
+  Nextcloud servers are in the home network, so the login screen asks for it when the
+  server is local (`AndroidLocalNetwork`).
+- The map overlay (scale bar, attribution, logo) is our own `MapControls` in `MapScreen.kt`,
   built from maplibre-compose's public parts. The OSM attribution must stay visible.
-- Toolchain on "vision": JDK 21 from portage (`dev-java/openjdk-bin:21`), Android SDK in
-  `~/Android/Sdk`. Use the SDK's `platform-tools/adb`, not the older `/usr/bin/adb`.
+- Plain logic without UI is in `Movement.kt` (stops, movement radius) and `Replay.kt`
+  (timing of the replay), with tests in `commonTest`.
+- Toolchain: JDK 21 and the Android SDK command-line tools. Use the SDK's own
+  `platform-tools/adb`; an older one from the system may not work.
+- Release signing: `androidApp/build.gradle.kts` reads the key's location and passwords from
+  `keystore.properties` (never committed). Without that file the release APK is unsigned,
+  which is what F-Droid's build server needs.
 
 ## Nextcloud / PhoneTrack API (verified 2026-12-17 against Nextcloud 35, PhoneTrack 1.8.1)
 
@@ -94,11 +94,8 @@ Nextcloud PhoneTrack server app. Read-only: logging stays with separate logger a
 - These endpoints belong to PhoneTrack's own web frontend and are not a documented
   public API, so they may change. Keep all server access in one small, clearly
   separated client and state the supported PhoneTrack versions.
-- Measured: one day is about 300 to 1,700 points (75 ms, 80 KB). All of 2026 is
-  277k points, 65 MB of JSON (9 MB with gzip), about 6 s. That is why the app keeps
-  a local cache.
-- Owner's real data for testing: 4 sessions with one device each (phones used
-  2021→2026, briefly overlapping at handovers), about 1.7M points in total.
+- Measured: one day is about 300 to 1,700 points (75 ms, 80 KB). A whole year is about
+  280k points, 65 MB of JSON (9 MB with gzip), about 6 s.
 
 ## Not in scope (for now)
 

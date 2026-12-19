@@ -3,6 +3,7 @@ package io.github.nagelp.phonetrackviewer.ui
 import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.Composable
 import kotlinx.datetime.LocalDate
+import org.maplibre.compose.map.RenderOptions
 
 // Small things each platform does its own way. The `actual` versions are in androidMain.
 
@@ -16,6 +17,9 @@ expect fun platformColorScheme(darkTheme: Boolean): ColorScheme?
  */
 @Composable
 expect fun rememberLocalNetworkPermissionRequest(onResult: (granted: Boolean) -> Unit): () -> Unit
+
+/** How the map is drawn: the graphics interface to use. */
+expect val mapRenderOptions: RenderOptions
 
 /** Date and time of a Unix timestamp (seconds) in the user's language and time zone. */
 expect fun formatDateTime(epochSeconds: Long): String

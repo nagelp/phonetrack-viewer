@@ -1,0 +1,16 @@
+See where you were: PhoneTrack Viewer shows the location history that the PhoneTrack app stores on your own Nextcloud server. You need a Nextcloud server with PhoneTrack.
+
+It only shows your data. To record positions, use a logger app such as PhoneTrack for Android, GPSLogger, OwnTracks or Colota.
+
+* Pick a day, a range of days, or a random day with a trip
+* All your devices on one map, each in its own colour
+* Stops are marked and show how long you stayed
+* Replay: watch your day or trip in a few seconds
+* Last known position of your current phone
+* Light and dark map
+
+No ads, no tracking, no location permission. You log in with Nextcloud's own login page in the browser; the app never sees your password.
+
+The map is loaded from OpenFreeMap, so that server can see which areas of the map you look at. Your positions are not sent to it.
+
+This is an independent project, not an official part of PhoneTrack or Nextcloud.

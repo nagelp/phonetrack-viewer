@@ -379,6 +379,7 @@ private fun TrackMap(
     // unless the last known position would be off the screen.
     var firstFit by remember { mutableStateOf(true) }
     LaunchedEffect(mapTracks, lastKnown) {
+        if (mapState.isClosed) return@LaunchedEffect // the map couldn't start, see below
         val lastPosition = lastKnown?.takeIf { it.device.key !in hiddenDevices }?.point
             ?.let { Position(longitude = it.lon, latitude = it.lat) }
         val positions = visible.flatMap { it.positions } + listOfNotNull(lastPosition)
@@ -404,6 +405,15 @@ private fun TrackMap(
         }
     }
 
+    // The map library closes the map if it can't draw, for example because of a faulty
+    // graphics driver. Moving the camera would then crash the app.
+    if (mapState.isClosed) {
+        Box(modifier, contentAlignment = Alignment.Center) {
+            Text("The map can't be shown on this device.", Modifier.padding(24.dp))
+        }
+        return
+    }
+
     // A tap that hits no stop marker closes the stop's card.
     val interactions = remember(onStopClick) {
         MapInteractions {
@@ -416,6 +426,7 @@ private fun TrackMap(
     MaplibreMap(
         modifier = modifier,
         state = mapState,
+        renderOptions = mapRenderOptions,
         interactions = interactions,
         overlay = {
             MapControls(mapState, dark)

@@ -17,6 +17,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.toJavaLocalDate
+import org.maplibre.compose.map.RenderBackend
+import org.maplibre.compose.map.RenderOptions
 import java.text.AttributedCharacterIterator
 import java.text.FieldPosition
 import java.time.Instant
@@ -41,6 +43,11 @@ actual fun rememberLocalNetworkPermissionRequest(onResult: (granted: Boolean) ->
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission(), onResult)
     return { launcher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK) }
 }
+
+// By default the library uses Vulkan if the phone claims to support it, and shows no map at
+// all if that then fails, as it does with incomplete drivers. OpenGL works everywhere.
+actual val mapRenderOptions: RenderOptions =
+    RenderOptions(RenderOptions.Standard) { renderBackend = RenderBackend.OpenGl }
 
 private val dateTime = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
 

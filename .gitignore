@@ -4,6 +4,8 @@ build/
 *.iml
 local.properties
 .kotlin/
+# The release signing key and its passwords: never commit them.
 *.keystore
 *.jks
+keystore.properties
 .DS_Store
