@@ -45,6 +45,8 @@ import io.github.nagelp.phonetrackviewer.api.TrackDevice
 fun DevicesSheet(
     devices: Loadable<List<TrackDevice>>,
     hiddenDevices: Set<String>,
+    /** Whether the map is dark: the checkboxes show the colours as drawn on the map. */
+    darkMap: Boolean,
     onVisibleChange: (TrackDevice, Boolean) -> Unit,
     onRefresh: () -> Unit,
     onLogOut: () -> Unit,
@@ -71,7 +73,7 @@ fun DevicesSheet(
                         Text("No PhoneTrack devices found on the server.", Modifier.padding(24.dp))
                     }
                     for (device in devices.value) {
-                        DeviceRow(device, visible = device.key !in hiddenDevices, onVisibleChange)
+                        DeviceRow(device, visible = device.key !in hiddenDevices, darkMap, onVisibleChange)
                     }
                 }
             }
@@ -102,8 +104,13 @@ fun DevicesSheet(
 }
 
 @Composable
-private fun DeviceRow(device: TrackDevice, visible: Boolean, onVisibleChange: (TrackDevice, Boolean) -> Unit) {
-    val color = deviceColor(device)
+private fun DeviceRow(
+    device: TrackDevice,
+    visible: Boolean,
+    darkMap: Boolean,
+    onVisibleChange: (TrackDevice, Boolean) -> Unit,
+) {
+    val color = deviceColor(device, darkMap)
     ListItem(
         onClick = { onVisibleChange(device, !visible) },
         leadingContent = {

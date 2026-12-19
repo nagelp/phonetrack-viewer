@@ -34,6 +34,7 @@ fun App(accountStore: AccountStore, localNetwork: LocalNetwork, settings: Settin
                 darkMap = vm.darkMap ?: isSystemInDarkTheme(),
                 onDarkMapChange = vm::setDarkMap,
                 onDaysChange = vm::showDays,
+                onRandomDay = vm::showRandomDay,
                 onRefresh = vm::loadDevices,
                 onLogOut = vm::logOut,
             )

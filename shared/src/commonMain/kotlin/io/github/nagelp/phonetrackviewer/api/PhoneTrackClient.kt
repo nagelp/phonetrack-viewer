@@ -51,12 +51,33 @@ class PhoneTrackClient(private val http: HttpClient, val account: Account) {
             .sortedWith(compareBy(newestFirst) { session -> session.devices.firstOrNull()?.lastSeen })
     }
 
-    /** Time of the device's newest point. When limited, the server returns the newest points. */
-    private suspend fun lastSeen(device: TrackDevice): Long? {
+    /** Time of the device's newest point. */
+    private suspend fun lastSeen(device: TrackDevice): Long? = newestBefore(device, FAR_FUTURE)
+
+    /**
+     * About the time of the device's oldest point: at most a day before it. [lastSeen] is
+     * the time of its newest point.
+     *
+     * The server can't be asked for the oldest point directly, so this halves the time span
+     * again and again, asking only "is there a point before this time?" (one tiny request
+     * each, about 14 in all).
+     */
+    suspend fun firstSeen(device: TrackDevice, lastSeen: Long): Long {
+        var noneBefore = EARLIEST // assumed: no points before this
+        var someBefore = lastSeen + 1
+        while (someBefore - noneBefore > DAY_SECONDS) {
+            val middle = (noneBefore + someBefore) / 2
+            if (newestBefore(device, middle) != null) someBefore = middle else noneBefore = middle
+        }
+        return noneBefore
+    }
+
+    /** Time of the device's newest point before [time]. When limited, the server returns the newest points. */
+    private suspend fun newestBefore(device: TrackDevice, time: Long): Long? {
         val text = http.get("$baseUrl/session/${device.sessionId}/device/${device.id}/points") {
             authenticate(account)
             parameter("minTimestamp", 0)
-            parameter("maxTimestamp", FAR_FUTURE)
+            parameter("maxTimestamp", time)
             parameter("maxPoints", 1)
         }.bodyAsText()
         return parsePoints(text).maxOfOrNull { it.time }
@@ -92,6 +113,8 @@ class PhoneTrackClient(private val http: HttpClient, val account: Account) {
     private companion object {
         const val PAGE_SIZE = 5000 // a busy day has about 1,700 points
         const val FAR_FUTURE = 4_102_444_800L // 2100-01-01
+        const val EARLIEST = 946_684_800L // 2000-01-01, before PhoneTrack existed
+        const val DAY_SECONDS = 86_400L
     }
 }
 

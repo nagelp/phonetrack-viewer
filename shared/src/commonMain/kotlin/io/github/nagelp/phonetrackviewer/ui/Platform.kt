@@ -28,3 +28,12 @@ class DateLabel(val text: String, val monthAndYear: List<IntRange>)
  * 17 December 2026"), a range compactly ("Mon, 3 – Sat, 8 Jun 2024").
  */
 expect fun formatDays(first: LocalDate, last: LocalDate): DateLabel
+
+/** Time of day of a Unix timestamp, "07:45", with [withDate] "Sat, 6 Apr, 07:45". */
+expect fun formatTime(epochSeconds: Long, withDate: Boolean): String
+
+/** Two times, without repeating what they share: "Sat, 6 Apr, 09:14 – 11:02". */
+expect fun formatTimeRange(fromSeconds: Long, untilSeconds: Long): String
+
+/** A duration, rounded to minutes: "1 hr, 48 min", [narrow] "1h 48m". */
+expect fun formatDuration(seconds: Long, narrow: Boolean): String

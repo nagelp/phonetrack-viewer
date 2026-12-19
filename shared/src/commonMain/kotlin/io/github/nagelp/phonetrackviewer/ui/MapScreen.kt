@@ -1,7 +1,9 @@
 package io.github.nagelp.phonetrackviewer.ui
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -25,6 +27,7 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -59,6 +62,7 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.daysUntil
+import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
 import org.maplibre.compose.MaplibreComposable
@@ -69,6 +73,8 @@ import org.maplibre.compose.camera.DpPadding
 import org.maplibre.compose.expression.dsl.const
 import org.maplibre.compose.expression.value.LineCap
 import org.maplibre.compose.expression.value.LineJoin
+import org.maplibre.compose.interaction.ClickResult
+import org.maplibre.compose.interaction.MapInteractions
 import org.maplibre.compose.layer.CircleLayer
 import org.maplibre.compose.layer.LineLayer
 import org.maplibre.compose.map.MapState
@@ -114,6 +120,7 @@ fun MapScreen(
     darkMap: Boolean,
     onDarkMapChange: (Boolean) -> Unit,
     onDaysChange: (first: LocalDate, last: LocalDate) -> Unit,
+    onRandomDay: () -> Unit,
     onRefresh: () -> Unit,
     onLogOut: () -> Unit,
 ) {
@@ -166,7 +173,9 @@ fun MapScreen(
         },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
-            TrackMap(state.tracks, hiddenDevices, darkMap, Modifier.fillMaxSize())
+            // The tapped stop, forgotten when other days are loaded.
+            var selectedStop by remember(state.tracks) { mutableStateOf<SelectedStop?>(null) }
+            TrackMap(state.tracks, hiddenDevices, darkMap, onStopClick = { selectedStop = it }, Modifier.fillMaxSize())
             val loading = state.loading && devices !is Loadable.Failed
             if (loading) {
                 LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter))
@@ -184,6 +193,9 @@ fun MapScreen(
                     Text(message, Modifier.padding(16.dp))
                 }
             }
+            selectedStop?.takeIf { it.device.key !in hiddenDevices }?.let {
+                StopCard(it, deviceColor(it.device, darkMap), Modifier.align(Alignment.TopCenter).padding(16.dp))
+            }
         }
     }
 
@@ -191,6 +203,7 @@ fun MapScreen(
         DevicesSheet(
             devices = devices,
             hiddenDevices = hiddenDevices,
+            darkMap = darkMap,
             onVisibleChange = onDeviceVisibleChange,
             onRefresh = onRefresh,
             onLogOut = { showingDevices = false; onLogOut() },
@@ -206,6 +219,7 @@ fun MapScreen(
                 pickingDays = false
                 if (isLargeRange(first, last)) largeRange = first to last else onDaysChange(first, last)
             },
+            onRandomDay = { pickingDays = false; onRandomDay() },
             onDismiss = { pickingDays = false },
         )
     }
@@ -248,25 +262,63 @@ private fun highlightMonthAndYear(label: DateLabel) = buildAnnotatedString {
     }
 }
 
-/** One device's track, ready for the map. */
-private class MapTrack(val key: String, val color: Color, val positions: List<Position>) {
-    // GeoJSON geometry for MapLibre. A line needs at least two points.
+/**
+ * One device's track, ready for the map. Each stop becomes a single position at the stop's
+ * centre, so the GPS jitter while standing still doesn't scribble over the map.
+ */
+private class MapTrack(track: DeviceTrack, val color: Color) {
+    val device = track.device
+    val key = device.key
+    val stops = track.stops
+
+    /** The line through moving points and stops. */
+    val positions: List<Position>
+
+    /** The single points (shown when zoomed in), without those of stops: they have a marker. */
+    private val movingPositions: List<Position>
+
+    init {
+        val line = ArrayList<Position>()
+        val moving = ArrayList<Position>()
+        val points = track.points
+        var nextStop = 0
+        var i = 0
+        while (i < points.size) {
+            val stop = stops.getOrNull(nextStop)
+            if (stop != null && i == stop.firstIndex) {
+                line += Position(longitude = stop.lon, latitude = stop.lat)
+                i = stop.lastIndex + 1
+                nextStop++
+            } else {
+                val position = Position(longitude = points[i].lon, latitude = points[i].lat)
+                line += position
+                moving += position
+                i++
+            }
+        }
+        positions = line
+        movingPositions = moving
+    }
+
+    // GeoJSON for MapLibre. A line needs at least two points.
     val line = if (positions.size >= 2) GeoJsonData.Features(LineString(positions)) else null
-    val dots = if (positions.isNotEmpty()) GeoJsonData.Features(MultiPoint(positions)) else null
+    val dots = if (movingPositions.isNotEmpty()) GeoJsonData.Features(MultiPoint(movingPositions)) else null
+    val stopMarkers = stopFeatures(stops)
 }
 
 @Composable
-private fun TrackMap(tracks: List<DeviceTrack>, hiddenDevices: Set<String>, dark: Boolean, modifier: Modifier) {
+private fun TrackMap(
+    tracks: List<DeviceTrack>,
+    hiddenDevices: Set<String>,
+    dark: Boolean,
+    /** Called with the stop the user tapped, or null for a tap elsewhere on the map. */
+    onStopClick: (SelectedStop?) -> Unit,
+    modifier: Modifier,
+) {
     // Converted only when new points arrive, not when a device is (un)checked.
     val fallbackColor = MaterialTheme.colorScheme.primary
     val mapTracks = remember(tracks, fallbackColor) {
-        tracks.map { track ->
-            MapTrack(
-                key = track.device.key,
-                color = parseHexColor(track.device.color) ?: fallbackColor,
-                positions = track.points.map { Position(longitude = it.lon, latitude = it.lat) },
-            )
-        }
+        tracks.map { track -> MapTrack(track, color = parseHexColor(track.device.color) ?: fallbackColor) }
     }
     val visible = mapTracks.filter { it.key !in hiddenDevices }
 
@@ -277,7 +329,9 @@ private fun TrackMap(tracks: List<DeviceTrack>, hiddenDevices: Set<String>, dark
         // Our own layers, drawn on top of the base map. The list starts with the newest
         // device; drawing it last puts it on top. key() keeps each device's layers apart.
         for (track in visible.asReversed()) {
-            key(track.key) { TrackLayers(track) }
+            key(track.key) {
+                TrackLayers(track, dark, onStopClick = { index -> onStopClick(SelectedStop(track.device, track.stops[index])) })
+            }
         }
     }
 
@@ -299,16 +353,34 @@ private fun TrackMap(tracks: List<DeviceTrack>, hiddenDevices: Set<String>, dark
         firstFit = false
     }
 
-    MaplibreMap(modifier = modifier, state = mapState, overlay = { MapControls(mapState, dark) })
+    // A tap that hits no stop marker closes the stop's card.
+    val interactions = remember(onStopClick) {
+        MapInteractions {
+            onUnhandledClick {
+                onStopClick(null)
+                ClickResult.Pass
+            }
+        }
+    }
+    MaplibreMap(
+        modifier = modifier,
+        state = mapState,
+        interactions = interactions,
+        overlay = { MapControls(mapState, dark) },
+    )
 }
 
-/** The line and, when zoomed in, the single points of one device's track. */
+/**
+ * The line, the stops and, when zoomed in, the single points of one device's track, in its
+ * colour adjusted to stand out on the [dark] or light map.
+ */
 @Composable
 @MaplibreComposable
-private fun TrackLayers(track: MapTrack) {
+private fun TrackLayers(track: MapTrack, dark: Boolean, onStopClick: (index: Int) -> Unit) {
+    val lineColor = onMap(track.color, dark)
     if (track.line != null) {
         LineLayer(id = "line-${track.key}", source = rememberGeoJsonSource(track.line)) {
-            color = const(track.color)
+            color = const(lineColor)
             width = const(4.dp)
             cap = const(LineCap.Round)
             join = const(LineJoin.Round)
@@ -317,11 +389,14 @@ private fun TrackLayers(track: MapTrack) {
     if (track.dots != null) {
         CircleLayer(id = "points-${track.key}", source = rememberGeoJsonSource(track.dots)) {
             minZoom = 14f // single points only when zoomed in
-            color = const(track.color)
+            color = const(lineColor)
             radius = const(3.dp)
             strokeColor = const(Color.White)
             strokeWidth = const(1.dp)
         }
+    }
+    if (track.stopMarkers != null) {
+        StopLayers(track.key, track.stopMarkers, lineColor, dark, onStopClick)
     }
 }
 
@@ -375,6 +450,7 @@ private fun isLargeRange(first: LocalDate, last: LocalDate) =
 /**
  * Picks one day or a range of days. A switch at the top chooses between Material's day
  * picker (the common case: one tap) and its range picker (tap the first and the last day).
+ * In day mode, "Yesterday", "Today" and "Random" pick a day and close the dialog right away.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -382,6 +458,7 @@ private fun DaysPickerDialog(
     first: LocalDate,
     last: LocalDate,
     onPicked: (first: LocalDate, last: LocalDate) -> Unit,
+    onRandomDay: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     // Opens in the mode of what is shown now.
@@ -461,8 +538,20 @@ private fun DaysPickerDialog(
                     showModeToggle = false,
                 )
             } else {
+                Row(
+                    Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SuggestionChip(
+                        onClick = { today.minus(1, DateTimeUnit.DAY).let { onPicked(it, it) } },
+                        label = { Text("Yesterday") },
+                    )
+                    SuggestionChip(onClick = { onPicked(today, today) }, label = { Text("Today") })
+                    // A day on which the device went somewhere: see AppViewModel.showRandomDay.
+                    SuggestionChip(onClick = onRandomDay, label = { Text("Random") })
+                }
                 // Without title and headline: the dialog has a fixed maximum height, and the
-                // calendar needs the room below the switch.
+                // calendar needs the room below the switch and the chips.
                 DatePicker(dayState, title = null, headline = null, showModeToggle = false)
             }
         }

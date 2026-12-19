@@ -3,6 +3,9 @@ package io.github.nagelp.phonetrackviewer.ui
 import android.Manifest
 import android.icu.text.DateFormat as IcuDateFormat
 import android.icu.text.DateIntervalFormat
+import android.icu.text.MeasureFormat
+import android.icu.util.Measure
+import android.icu.util.MeasureUnit
 import android.icu.util.DateInterval
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -21,6 +24,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Date
+import java.util.Locale
 
 @Composable
 actual fun platformColorScheme(darkTheme: Boolean): ColorScheme? {
@@ -76,4 +80,31 @@ private fun monthAndYear(chars: AttributedCharacterIterator): List<IntRange> {
         i = runEnd
     }
     return ranges
+}
+
+// Skeletons list the fields wanted; ICU orders and punctuates them for the user's language.
+// "j" is the hour in the user's 12- or 24-hour style.
+private const val TIME = "jm"
+private const val DATE_TIME = "MMMEdjm"
+
+actual fun formatTime(epochSeconds: Long, withDate: Boolean): String =
+    IcuDateFormat.getInstanceForSkeleton(if (withDate) DATE_TIME else TIME).format(Date(epochSeconds * 1000))
+
+actual fun formatTimeRange(fromSeconds: Long, untilSeconds: Long): String =
+    DateIntervalFormat.getInstance(DATE_TIME)
+        .format(DateInterval(fromSeconds * 1000, untilSeconds * 1000), StringBuffer(), FieldPosition(0))
+        .toString()
+
+actual fun formatDuration(seconds: Long, narrow: Boolean): String {
+    val minutes = (seconds + 30) / 60
+    val days = minutes / (24 * 60)
+    val hours = minutes / 60 % 24
+    // The two largest units that matter: "2 days, 3 hr", "1 hr, 48 min", "25 min".
+    val measures = when {
+        days > 0 -> listOf(Measure(days, MeasureUnit.DAY), Measure(hours, MeasureUnit.HOUR))
+        hours > 0 -> listOf(Measure(hours, MeasureUnit.HOUR), Measure(minutes % 60, MeasureUnit.MINUTE))
+        else -> listOf(Measure(minutes, MeasureUnit.MINUTE))
+    }.filterIndexed { i, measure -> i == 0 || measure.number.toLong() != 0L } // "2 hr", not "2 hr, 0 min"
+    val width = if (narrow) MeasureFormat.FormatWidth.NARROW else MeasureFormat.FormatWidth.SHORT
+    return MeasureFormat.getInstance(Locale.getDefault(), width).formatMeasures(*measures.toTypedArray())
 }

@@ -14,19 +14,24 @@ import io.github.nagelp.phonetrackviewer.api.describeError
 import io.github.nagelp.phonetrackviewer.api.normalizeServerUrl
 import io.github.nagelp.phonetrackviewer.api.revokeAppPassword
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.daysUntil
 import kotlinx.datetime.plus
+import kotlinx.datetime.toLocalDateTime
 import kotlinx.datetime.todayIn
+import kotlin.random.Random
 import kotlin.time.Clock
+import kotlin.time.Instant
 
 /** Which screen is shown. */
 sealed interface Screen {
@@ -50,8 +55,8 @@ sealed interface Loadable<out T> {
     data class Failed(val message: String) : Loadable<Nothing>
 }
 
-/** One device's points in the shown days. */
-data class DeviceTrack(val device: TrackDevice, val points: List<TrackPoint>)
+/** One device's points in the shown days, and the [stops] among them (see [findStops]). */
+data class DeviceTrack(val device: TrackDevice, val points: List<TrackPoint>, val stops: List<Stop>)
 
 /**
  * The shown days, from [first] to [last] inclusive (the same date for a single day), with
@@ -229,25 +234,99 @@ class AppViewModel(
         settings.lastDays = SavedDays(first, last, endedToday = last == today())
         // Without the device list, loadDevices calls this again once it has it.
         val allDevices = (devices as? Loadable.Loaded)?.value ?: return
+        daysJob = viewModelScope.launch { days = loadDays(client, allDevices, first, last) }
+    }
+
+    /** Loads the tracks of all devices from [first] to [last]. */
+    private suspend fun loadDays(
+        client: PhoneTrackClient,
+        allDevices: List<TrackDevice>,
+        first: LocalDate,
+        last: LocalDate,
+    ): DaysState {
+        val (from, until) = secondsOf(first, last)
+        return try {
+            // Devices whose last position is older than the first day have nothing to
+            // show: skip them. Load the others at the same time.
+            val tracks = coroutineScope {
+                allDevices
+                    .filter { (it.lastSeen ?: Long.MIN_VALUE) >= from }
+                    .map { device ->
+                        async {
+                            val points = client.points(device, from, until)
+                            // Plain number crunching: on a background thread.
+                            DeviceTrack(device, points, withContext(Dispatchers.Default) { findStops(points) })
+                        }
+                    }
+                    .awaitAll()
+            }
+            DaysState(first, last, tracks = tracks.filter { it.points.isNotEmpty() })
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            DaysState(first, last, error = describeError(e))
+        }
+    }
+
+    // ---- Random day ----
+
+    /** When each device's data begins (Unix seconds), by device key: found once, on demand. */
+    private val firstSeen = HashMap<String, Long>()
+
+    /**
+     * Shows a random day on which a checked device went somewhere: moved at least
+     * [RANDOM_DAY_MIN_RADIUS_METERS] from where it spent the day (see [movementRadiusMeters]).
+     * Tries random days of random devices until one qualifies; the shown days stay until then.
+     */
+    fun showRandomDay() {
+        val client = phoneTrack ?: return
+        val allDevices = (devices as? Loadable.Loaded)?.value ?: return
+        daysJob?.cancel()
+        days = days.copy(loading = true, error = null)
         daysJob = viewModelScope.launch {
-            // Days go from midnight to midnight in the phone's current time zone.
-            val zone = TimeZone.currentSystemDefault()
-            val from = first.atStartOfDayIn(zone).epochSeconds
-            val until = last.plus(1, DateTimeUnit.DAY).atStartOfDayIn(zone).epochSeconds
-            days = try {
-                // Devices whose last position is older than the first day have nothing to
-                // show: skip them. Load the others at the same time.
-                val tracks = coroutineScope {
-                    allDevices
-                        .filter { (it.lastSeen ?: Long.MIN_VALUE) >= from }
-                        .map { device -> async { DeviceTrack(device, client.points(device, from, until)) } }
-                        .awaitAll()
+            try {
+                val withPoints = allDevices.filter { it.lastSeen != null }
+                val candidates = withPoints.filter { it.key !in hiddenDevices }.ifEmpty { withPoints }
+                // The span of days of each candidate, oldest data first. Unknown beginnings
+                // are looked up at the same time.
+                val zone = TimeZone.currentSystemDefault()
+                val spans = coroutineScope {
+                    candidates.map { device ->
+                        async {
+                            val lastSeen = device.lastSeen!!
+                            val begin = firstSeen[device.key] ?: client.firstSeen(device, lastSeen)
+                            firstSeen[device.key] = begin
+                            device to dateOf(begin, zone)..dateOf(lastSeen, zone)
+                        }
+                    }.awaitAll()
                 }
-                DaysState(first, last, tracks = tracks.filter { it.points.isNotEmpty() })
+                // Each day of each device equally likely: pick a device by its number of days.
+                val dayCounts = spans.map { (_, span) -> span.start.daysUntil(span.endInclusive) + 1 }
+                repeat(RANDOM_DAY_TRIES) {
+                    var pick = Random.nextInt(dayCounts.sum())
+                    var index = 0
+                    while (pick >= dayCounts[index]) {
+                        pick -= dayCounts[index]
+                        index++
+                    }
+                    val (device, span) = spans[index]
+                    val day = span.start.plus(pick, DateTimeUnit.DAY)
+                    val (from, until) = secondsOf(day, day)
+                    if (movementRadiusMeters(client.points(device, from, until)) >= RANDOM_DAY_MIN_RADIUS_METERS) {
+                        settings.lastDays = SavedDays(day, day, endedToday = day == today())
+                        days = DaysState(day, day, loading = true)
+                        days = loadDays(client, allDevices, day, day)
+                        return@launch
+                    }
+                }
+                days = days.copy(
+                    loading = false,
+                    error = "No day with a trip found in $RANDOM_DAY_TRIES tries. Try again?",
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                DaysState(first, last, error = describeError(e))
+                days = days.copy(loading = false, error = describeError(e))
             }
         }
     }
@@ -262,3 +341,22 @@ class AppViewModel(
 }
 
 fun today(): LocalDate = Clock.System.todayIn(TimeZone.currentSystemDefault())
+
+/** A random day must have moved this far: see [AppViewModel.showRandomDay]. */
+const val RANDOM_DAY_MIN_RADIUS_METERS = 2_000.0
+
+/** Random days to try before giving up. Each try is one small request. */
+private const val RANDOM_DAY_TRIES = 40
+
+/**
+ * The days from [first] to [last] as Unix seconds `from <= time < until`. Days go from
+ * midnight to midnight in the phone's current time zone.
+ */
+private fun secondsOf(first: LocalDate, last: LocalDate): Pair<Long, Long> {
+    val zone = TimeZone.currentSystemDefault()
+    return first.atStartOfDayIn(zone).epochSeconds to
+        last.plus(1, DateTimeUnit.DAY).atStartOfDayIn(zone).epochSeconds
+}
+
+private fun dateOf(seconds: Long, zone: TimeZone): LocalDate =
+    Instant.fromEpochSeconds(seconds).toLocalDateTime(zone).date
