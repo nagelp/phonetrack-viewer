@@ -26,8 +26,8 @@ class LastKnownTest {
 
     @Test
     fun atAStopItIsTheStopsCentreWithTheNewestTime() {
-        val last = lastKnownPoint(device, listOf(track(point(0, 50.0), point(10, 50.1), point(30, 50.1004))))!!
-        assertEquals(50.1002, last.lat, 0.00001)
+        val last = lastKnownPoint(device, listOf(track(point(0, 50.0), point(10, 50.1), point(30, 50.1002))))!!
+        assertEquals(50.1001, last.lat, 0.00001)
         assertEquals(30 * 60L, last.time)
     }
 }

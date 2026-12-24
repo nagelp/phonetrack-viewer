@@ -11,8 +11,15 @@ private const val IGNORED_OUTLIERS = 2
 
 private const val EARTH_RADIUS_METERS = 6_371_000.0
 
-/** A stop is a place the device stayed within this distance of... */
-const val STOP_RADIUS_METERS = 100.0
+/**
+ * A stop is a place the device stayed within this distance of...
+ *
+ * Small enough that a slow walk close to home (a dog walk of a few hundred meters) isn't
+ * mistaken for staying there: with 100 m whole walks vanished into the stop at home. Large
+ * enough that GPS scatter indoors, typically up to 25 m and sometimes more, still makes one
+ * stop; what jumps out of the circle for a moment is joined again in [findStops].
+ */
+const val STOP_RADIUS_METERS = 40.0
 
 /** ...for at least this long. */
 const val STOP_MIN_SECONDS = 5 * 60L
